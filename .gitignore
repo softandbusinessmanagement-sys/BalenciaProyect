@@ -1,0 +1,20 @@
+# Local-only Compose credentials
+/.env
+/.env.*
+!/.env.example
+
+# Generated modernization assessments and planning artifacts
+/.github/modernize/
+
+# Local editor and operating-system files
+/.vscode/
+/.idea/
+**/.DS_Store
+
+# Build output and installed dependencies
+**/node_modules/
+**/target/
+**/dist/
+**/build/
+*.class
+*.log
