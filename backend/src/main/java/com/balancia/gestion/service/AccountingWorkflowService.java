@@ -565,17 +565,41 @@ public class AccountingWorkflowService {
 
     @Transactional(readOnly = true)
     public List<AuditResponse> listAuditEvents(Authentication actor, String companyRuc) {
+        return listAuditEvents(actor, companyRuc, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuditResponse> listAuditEvents(
+        Authentication actor,
+        String companyRuc,
+        String actorFilter,
+        String entityTypeFilter,
+        String operationFilter
+    ) {
         requireRole(actor, "ROLE_ADMIN");
         List<AuditEvent> events;
         if (companyRuc != null && !companyRuc.isBlank()) {
             requireCompany(actor, companyRuc);
             events = auditRepository.findAllByCompanyRucOrderByOccurredAtDesc(
-                companyRuc, PageRequest.of(0, 100)
+                companyRuc, PageRequest.of(0, 250)
             );
         } else {
-            events = auditRepository.findAllByOrderByOccurredAtDesc(PageRequest.of(0, 100));
+            events = auditRepository.findAllByOrderByOccurredAtDesc(PageRequest.of(0, 250));
         }
-        return events.stream().map(this::auditResponse).toList();
+        String normalizedActor = actorFilter == null ? "" : actorFilter.trim().toLowerCase();
+        String normalizedEntity = entityTypeFilter == null ? "" : entityTypeFilter.trim().toUpperCase();
+        String normalizedOperation = operationFilter == null ? "" : operationFilter.trim().toUpperCase();
+
+        return events.stream()
+            .filter(event -> normalizedActor.isEmpty()
+                || event.getActor().toLowerCase().contains(normalizedActor))
+            .filter(event -> normalizedEntity.isEmpty()
+                || event.getEntityType().toUpperCase().equals(normalizedEntity))
+            .filter(event -> normalizedOperation.isEmpty()
+                || event.getOperation().toUpperCase().contains(normalizedOperation))
+            .limit(150)
+            .map(this::auditResponse)
+            .toList();
     }
 
     @Transactional(readOnly = true)
@@ -592,9 +616,18 @@ public class AccountingWorkflowService {
         long pendingApprovals = declarations.stream()
             .filter(declaration -> "PENDIENTE_APROBACION".equals(declaration.getStatus()))
             .count();
+        long observationsCount = findings.stream()
+            .filter(finding -> "OBSERVATION".equals(finding.getSeverity()))
+            .count();
+        long errorsCount = findings.stream()
+            .filter(finding -> "ERROR".equals(finding.getSeverity()))
+            .count();
         return Map.of(
             "empresasActivas", activeCompanies,
-            "observaciones", findings.stream().filter(finding -> "OBSERVATION".equals(finding.getSeverity())).count(),
+            "observaciones", observationsCount,
+            "errores", errorsCount,
+            "hallazgosTotales", findings.size(),
+            "resolucionesRegistradas", resolutionRepository.count(),
             "declaracionesPendientes", pendingDeclarations,
             "aprobacionesPendientes", pendingApprovals
         );

@@ -71,4 +71,12 @@ public class Empresa {
     public int getObservations() {
         return observations;
     }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public void setOperator(String operator) {
+        this.operator = operator;
+    }
 }

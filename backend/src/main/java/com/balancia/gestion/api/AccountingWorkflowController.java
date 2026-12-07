@@ -154,8 +154,11 @@ public class AccountingWorkflowController {
     @GetMapping("/auditoria")
     public List<AuditResponse> audit(
         @RequestParam(required = false) String empresaRuc,
+        @RequestParam(required = false) String actor,
+        @RequestParam(required = false) String entidad,
+        @RequestParam(required = false) String operacion,
         Authentication authentication
     ) {
-        return workflowService.listAuditEvents(authentication, empresaRuc);
+        return workflowService.listAuditEvents(authentication, empresaRuc, actor, entidad, operacion);
     }
 }

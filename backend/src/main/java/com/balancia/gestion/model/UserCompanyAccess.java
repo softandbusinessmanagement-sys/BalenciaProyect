@@ -35,4 +35,16 @@ public class UserCompanyAccess {
         this.userId = userId;
         this.companyRuc = companyRuc;
     }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getUserId() {
+        return userId;
+    }
+
+    public String getCompanyRuc() {
+        return companyRuc;
+    }
 }
