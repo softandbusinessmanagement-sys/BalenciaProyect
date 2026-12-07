@@ -57,6 +57,12 @@ generar contraseñas aleatorias.
    administrador como hash BCrypt. Una vez creada la cuenta, elimina las dos
    variables de bootstrap y conserva la contraseña en un gestor seguro.
 
+   Para habilitar el asistente Gemini, configura `GEMINI_API_KEY` en `.env`.
+   La clave se entrega solo al backend; no la agregues a React ni al repositorio.
+   `GEMINI_MODEL` es opcional y por defecto usa `gemini-4-hydrogen`. Sin clave,
+   el resto de la aplicación funciona y el endpoint del asistente informa que
+   Gemini no está configurado.
+
 3. Construye y levanta los servicios:
 
    ```sh
