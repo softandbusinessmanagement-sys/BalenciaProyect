@@ -1,6 +1,8 @@
 package com.balancia.gestion.api;
 
+import com.balancia.gestion.config.DemoSeedRunner;
 import com.balancia.gestion.security.CompanyAuthorizationService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -16,14 +18,30 @@ import java.util.Map;
 public class AuthController {
 
     private final CompanyAuthorizationService companyAuthorizationService;
+    private final boolean demoEnabled;
 
-    public AuthController(CompanyAuthorizationService companyAuthorizationService) {
+    public AuthController(
+        CompanyAuthorizationService companyAuthorizationService,
+        @Value("${balancia.demo.enabled:false}") boolean demoEnabled
+    ) {
         this.companyAuthorizationService = companyAuthorizationService;
+        this.demoEnabled = demoEnabled;
     }
 
     @GetMapping("/csrf")
     public Map<String, String> csrf(CsrfToken csrfToken) {
         return Map.of("token", csrfToken.getToken(), "headerName", csrfToken.getHeaderName());
+    }
+
+    @GetMapping("/demo-info")
+    public Map<String, Object> demoInfo() {
+        if (!demoEnabled) {
+            return Map.of("demoMode", false, "accounts", List.of());
+        }
+        return Map.of(
+            "demoMode", true,
+            "accounts", DemoSeedRunner.DEMO_ACCOUNTS_SUMMARY
+        );
     }
 
     @GetMapping("/me")

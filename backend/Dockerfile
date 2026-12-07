@@ -18,7 +18,7 @@ ENV SERVER_PORT=8080
 EXPOSE 8080
 USER app
 
-HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=5 \
-  CMD wget -q -O /dev/null http://127.0.0.1:8080/api/health || exit 1
+HEALTHCHECK --interval=10s --timeout=3s --start-period=35s --retries=5 \
+  CMD sh -c 'wget -q -O /dev/null http://127.0.0.1:${PORT:-${SERVER_PORT:-8080}}/api/health || exit 1'
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
