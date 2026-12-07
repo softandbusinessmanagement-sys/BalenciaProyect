@@ -11,13 +11,16 @@ del contador. La aprobación interna tampoco presenta una declaración ante
 SUNAT. El documento de inicio del proyecto incluido en el repositorio describe
 el alcance funcional previsto.
 
-> **Estado:** el backend ya incluye una base para autenticación, permisos por
-> empresa, importación manual de comprobantes, validaciones versionadas,
-> resoluciones, declaraciones con doble revisión y auditoría. La interfaz web
-> todavía es un prototipo y no expone esos flujos completos. La administración
-> de usuarios y asignaciones, documentos en cuarentena, calendario,
-> notificaciones y portal/publicación para clientes están pendientes. No es
-> un sistema contable listo para producción.
+> **Estado:** plataforma lista para **demostración funcional de extremo a extremo**
+> con trazabilidad transversal. Incluye autenticación con sesiones y CSRF,
+> aislamiento por empresa, importación CSV idempotente con huella SHA-256,
+> reglas de validación versionadas, resolución humana de observaciones,
+> declaraciones con doble control (*maker-checker*) y registro de constancia
+> oficial, panel administrativo de empresas/usuarios/asignaciones, portal
+> empresarial aislado para clientes con exportación CSV/Excel, bitácora de
+> auditoría filtrable (*antes → después*) y asistente explicativo con Gemini.
+> Consulta [DEPLOY-DEMO.md](./DEPLOY-DEMO.md) para el despliegue gratuito en
+> **Neon + Render + Vercel** y el guion de presentación en vivo.
 
 ## Arquitectura
 
