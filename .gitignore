@@ -1,7 +1,13 @@
-# Local-only Compose credentials
+# Local-only Compose and cloud CLI credentials
 /.env
 /.env.*
 !/.env.example
+**/.env
+**/.env.*
+!**/.env.example
+**/.vercel/
+/.neon
+/.neon/
 
 # Generated modernization assessments and planning artifacts
 /.github/modernize/
@@ -18,3 +24,4 @@
 **/build/
 *.class
 *.log
+node_modules/
