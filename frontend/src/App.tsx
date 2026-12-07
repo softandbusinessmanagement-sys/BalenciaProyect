@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   Activity,
@@ -11,40 +11,52 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
-  Upload,
+  Users,
 } from 'lucide-react'
 import {
   ApiError,
   askAssistant,
-  getAuditEvents,
   getCompanies,
   getCurrentUser,
   getDashboardSummary,
   getDeclarations,
+  getDemoInfo,
   getVouchers,
-  importCsv,
   signIn,
   signOut,
 } from './api'
 import type {
   AssistantResponse,
-  AuditEvent,
   Company,
   DashboardSummary,
   Declaration,
+  DemoAccountInfo,
   SessionUser,
   Voucher,
 } from './api'
+import { AdminStudioView } from './components/AdminStudioView'
+import { AuditView } from './components/AuditView'
+import { DeclarationsView } from './components/DeclarationsView'
+import { PortalView } from './components/PortalView'
+import { VouchersView } from './components/VouchersView'
 import './App.css'
 
-type ViewId = 'resumen' | 'empresas' | 'comprobantes' | 'declaraciones' | 'auditoria' | 'asistente'
+type ViewId =
+  | 'resumen'
+  | 'empresas'
+  | 'comprobantes'
+  | 'declaraciones'
+  | 'gestion'
+  | 'auditoria'
+  | 'asistente'
 
 const viewLabels: Record<ViewId, string> = {
   resumen: 'Resumen',
   empresas: 'Empresas',
   comprobantes: 'Comprobantes',
   declaraciones: 'Declaraciones',
-  auditoria: 'Auditoría',
+  gestion: 'Gestión del estudio',
+  auditoria: 'Auditoría y trazabilidad',
   asistente: 'Asistente IA',
 }
 
@@ -53,6 +65,7 @@ const viewIcons = {
   empresas: Building2,
   comprobantes: FileCheck2,
   declaraciones: CalendarDays,
+  gestion: Users,
   auditoria: Activity,
   asistente: Sparkles,
 }
@@ -61,51 +74,88 @@ function LoginScreen({
   onLogin,
   busy,
   error,
+  demoAccounts,
 }: {
   onLogin: (username: string, password: string) => Promise<void>
   busy: boolean
   error: string
+  demoAccounts: DemoAccountInfo[]
 }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const passwordInputRef = useRef<HTMLInputElement | null>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     await onLogin(username, password)
   }
 
+  function pickDemoAccount(targetUsername: string) {
+    setUsername(targetUsername)
+    passwordInputRef.current?.focus()
+  }
+
   return (
     <main className="login-screen">
-      <section className="login-card">
-        <div className="brand-mark login-mark"><ShieldCheck size={23} /></div>
-        <span className="eyebrow">PLATAFORMA CONTABLE</span>
-        <h1>Bienvenido a Balancia</h1>
-        <p>Inicia sesión con la cuenta habilitada por el administrador del estudio.</p>
-        <form className="login-form" onSubmit={(event) => void submit(event)}>
-          <label htmlFor="username">Usuario</label>
-          <input
-            id="username"
-            autoComplete="username"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            required
-          />
-          <label htmlFor="password">Contraseña</label>
-          <input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="primary-button login-submit" type="submit" disabled={busy}>
-            {busy ? 'Ingresando…' : 'Iniciar sesión'}
-          </button>
-        </form>
-        <div className="login-note"><ShieldCheck size={15} /> Conexión protegida y acceso por permisos</div>
-      </section>
+      <div className={`login-layout ${demoAccounts.length ? 'with-demo' : ''}`}>
+        <section className="login-card">
+          <div className="brand-mark login-mark"><ShieldCheck size={23} /></div>
+          <span className="section-kicker">Plataforma de supervisión contable</span>
+          <h1>Bienvenido a Balancia</h1>
+          <p>Inicia sesión con tu cuenta asignada. Toda acción queda registrada con responsable y sello temporal.</p>
+          <form className="login-form" onSubmit={(event) => void submit(event)}>
+            <label htmlFor="username">Usuario</label>
+            <input
+              id="username"
+              autoComplete="username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              required
+            />
+            <label htmlFor="password">Contraseña</label>
+            <input
+              ref={passwordInputRef}
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="primary-button login-submit" type="submit" disabled={busy}>
+              {busy ? 'Verificando acceso…' : 'Iniciar sesión'}
+            </button>
+          </form>
+          <div className="login-note"><ShieldCheck size={15} /> Sesiones protegidas con CSRF, BCrypt y alcance por empresa</div>
+        </section>
+
+        {demoAccounts.length > 0 && (
+          <aside className="demo-picker-card" aria-label="Perfiles de demostración">
+            <span className="badge-tag">Entorno de demostración activo</span>
+            <h2>Perfiles listos para probar</h2>
+            <p>
+              Selecciona un perfil para completar el usuario automáticamente e ingresa la clave de demostración configurada.
+            </p>
+            <div className="demo-account-list">
+              {demoAccounts.map((acc) => (
+                <button
+                  key={acc.username}
+                  type="button"
+                  className={`demo-account-btn ${username === acc.username ? 'is-selected' : ''}`}
+                  onClick={() => pickDemoAccount(acc.username)}
+                >
+                  <div className="demo-account-head">
+                    <strong>{acc.username}</strong>
+                    <span className="badge-tag">{acc.role}</span>
+                  </div>
+                  <span>{acc.description}</span>
+                </button>
+              ))}
+            </div>
+          </aside>
+        )}
+      </div>
     </main>
   )
 }
@@ -113,6 +163,7 @@ function LoginScreen({
 function App() {
   const [authState, setAuthState] = useState<'checking' | 'anonymous' | 'signed-in'>('checking')
   const [user, setUser] = useState<SessionUser | null>(null)
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccountInfo[]>([])
   const [loginBusy, setLoginBusy] = useState(false)
   const [loginError, setLoginError] = useState('')
   const [view, setView] = useState<ViewId>('resumen')
@@ -121,16 +172,12 @@ function App() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
   const [vouchers, setVouchers] = useState<Voucher[]>([])
   const [declarations, setDeclarations] = useState<Declaration[]>([])
-  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([])
   const [loadedUser, setLoadedUser] = useState<SessionUser | null>(null)
   const [pageError, setPageError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
-  const [selectedCompany, setSelectedCompany] = useState('')
-  const [importFile, setImportFile] = useState<File | null>(null)
-  const [importBusy, setImportBusy] = useState(false)
-  const [importMessage, setImportMessage] = useState('')
+
   const [assistantCompany, setAssistantCompany] = useState('')
-  const [assistantPeriod, setAssistantPeriod] = useState('')
+  const [assistantPeriod, setAssistantPeriod] = useState('2026-12')
   const [assistantQuestion, setAssistantQuestion] = useState('')
   const [assistantResult, setAssistantResult] = useState<AssistantResponse | null>(null)
   const [assistantError, setAssistantError] = useState('')
@@ -138,6 +185,16 @@ function App() {
 
   useEffect(() => {
     let active = true
+    getDemoInfo()
+      .then((info) => {
+        if (active && info.demoMode) {
+          setDemoAccounts(info.accounts)
+        }
+      })
+      .catch(() => {
+        // Optional endpoint; ignore if unreachable before login.
+      })
+
     getCurrentUser()
       .then((currentUser) => {
         if (!active) return
@@ -164,7 +221,6 @@ function App() {
       const companyData = await getCompanies()
       if (!active) return
       setCompanies(companyData)
-      setSelectedCompany((current) => current || companyData[0]?.ruc || '')
       setAssistantCompany((current) => current || companyData[0]?.ruc || '')
 
       if (user.role === 'ADMIN') {
@@ -205,28 +261,24 @@ function App() {
     return () => { active = false }
   }, [authState, user, refreshKey])
 
-  useEffect(() => {
-    if (authState !== 'signed-in' || !user) return
-    if (view !== 'auditoria' || user.role === 'CLIENT') return
-    let active = true
-    getAuditEvents()
-      .then((events) => { if (active) setAuditEvents(events) })
-      .catch((error: unknown) => {
-        if (active) setPageError(error instanceof Error ? error.message : 'No se pudo cargar la auditoría.')
-      })
-    return () => { active = false }
-  }, [authState, user, view, refreshKey])
-
-  const visibleCompanies = useMemo(() => companies.filter((company) =>
-    `${company.name} ${company.ruc}`.toLowerCase().includes(search.toLowerCase()),
-  ), [companies, search])
+  const visibleCompanies = useMemo(
+    () =>
+      companies.filter((company) =>
+        `${company.name} ${company.ruc} ${company.regime}`.toLowerCase().includes(search.toLowerCase()),
+      ),
+    [companies, search],
+  )
 
   const internalRole = user?.role === 'ADMIN' || user?.role === 'OPERATOR'
   const navigation: ViewId[] = user?.role === 'CLIENT'
     ? ['resumen', 'empresas']
     : user?.role === 'ADMIN'
-      ? ['resumen', 'empresas', 'comprobantes', 'declaraciones', 'auditoria', 'asistente']
+      ? ['resumen', 'empresas', 'comprobantes', 'declaraciones', 'gestion', 'auditoria', 'asistente']
       : ['resumen', 'empresas', 'comprobantes', 'declaraciones', 'asistente']
+
+  function triggerRefresh() {
+    setRefreshKey((k) => k + 1)
+  }
 
   async function handleLogin(username: string, password: string) {
     setLoginBusy(true)
@@ -253,7 +305,6 @@ function App() {
       setSummary(null)
       setVouchers([])
       setDeclarations([])
-      setAuditEvents([])
       setAssistantResult(null)
       setAssistantError('')
       setLoginError('')
@@ -262,32 +313,10 @@ function App() {
     }
   }
 
-  async function handleImport(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!selectedCompany || !importFile) {
-      setImportMessage('Selecciona una empresa y un archivo CSV.')
-      return
-    }
-    setImportBusy(true)
-    setImportMessage('')
-    try {
-      const result = await importCsv(selectedCompany, importFile)
-      setImportMessage(
-        `Importación ${result.status.toLowerCase()}: ${result.inserted} agregados, ${result.skipped} duplicados y ${result.rejected} rechazados.`,
-      )
-      setImportFile(null)
-      setRefreshKey((key) => key + 1)
-    } catch (error) {
-      setImportMessage(error instanceof Error ? error.message : 'No se pudo importar el archivo.')
-    } finally {
-      setImportBusy(false)
-    }
-  }
-
   async function handleAskAssistant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!assistantCompany || !assistantQuestion.trim()) {
-      setAssistantError('Selecciona una empresa y escribe una pregunta.')
+      setAssistantError('Selecciona una empresa y escribe una consulta.')
       return
     }
     setAssistantBusy(true)
@@ -297,24 +326,36 @@ function App() {
       const result = await askAssistant(assistantCompany, assistantPeriod, assistantQuestion.trim())
       setAssistantResult(result)
     } catch (error) {
-      setAssistantError(error instanceof Error ? error.message : 'No se pudo consultar Gemini.')
+      setAssistantError(error instanceof Error ? error.message : 'No se pudo consultar a Gemini.')
     } finally {
       setAssistantBusy(false)
     }
   }
 
   if (authState === 'checking') {
-    return <main className="login-screen"><p className="loading-message">Comprobando sesión…</p></main>
+    return <main className="login-screen"><p className="loading-message">Comprobando sesión activa…</p></main>
   }
 
   if (authState === 'anonymous' || !user) {
-    return <LoginScreen onLogin={handleLogin} busy={loginBusy} error={loginError} />
+    return (
+      <LoginScreen
+        onLogin={handleLogin}
+        busy={loginBusy}
+        error={loginError}
+        demoAccounts={demoAccounts}
+      />
+    )
   }
 
   const pendingDeclarations = declarations.filter((declaration) =>
     ['BORRADOR', 'PENDIENTE_APROBACION', 'OBSERVADA'].includes(declaration.status),
   ).length
-  const findingCount = vouchers.reduce((count, voucher) => count + voucher.findings.length, 0)
+  const unresolvedFindings = vouchers.reduce(
+    (count, voucher) => count + voucher.findings.filter((f) => f.resolutions.length === 0).length,
+    0,
+  )
+  const totalFindings = summary?.hallazgosTotales
+    ?? vouchers.reduce((count, voucher) => count + voucher.findings.length, 0)
   const displayName = user.username.replace(/[._-]+/g, ' ')
   const loadingData = loadedUser !== user
 
@@ -340,7 +381,11 @@ function App() {
                   setView(item)
                 }}
               >
-                <Icon size={18} />{viewLabels[item]}
+                <Icon size={18} />
+                <span>{viewLabels[item]}</span>
+                {item === 'declaraciones' && user.role === 'ADMIN' && (summary?.aprobacionesPendientes ?? 0) > 0 && (
+                  <b className="nav-count">{summary?.aprobacionesPendientes}</b>
+                )}
               </a>
             )
           })}
@@ -349,7 +394,13 @@ function App() {
           <div className="user-card">
             <div className="avatar">{user.username.slice(0, 2).toUpperCase()}</div>
             <div><strong>{displayName}</strong><span>{user.role}</span></div>
-            <button type="button" className="logout-button" onClick={() => void handleLogout()} aria-label="Cerrar sesión">
+            <button
+              type="button"
+              className="logout-button"
+              onClick={() => void handleLogout()}
+              aria-label="Cerrar sesión"
+              title="Cerrar sesión"
+            >
               <LogOut size={17} />
             </button>
           </div>
@@ -364,12 +415,17 @@ function App() {
               aria-label="Buscar empresa o RUC"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar empresa o RUC..."
+              placeholder="Buscar empresa, RUC o régimen…"
             />
           </div>
           <div className="topbar-user">
-            <span className="role-pill">{user.role}</span>
-            <button type="button" className="mobile-logout" onClick={() => void handleLogout()} aria-label="Cerrar sesión">
+            <span className="role-pill">{user.username} · {user.role}</span>
+            <button
+              type="button"
+              className="mobile-logout"
+              onClick={() => void handleLogout()}
+              aria-label="Cerrar sesión"
+            >
               <LogOut size={18} />
             </button>
           </div>
@@ -378,97 +434,160 @@ function App() {
         <div className="content">
           <div className="page-heading">
             <div>
-              <span className="eyebrow">{viewLabels[view].toUpperCase()}</span>
-              <h1>{view === 'resumen' ? `Bienvenido, ${displayName}` : viewLabels[view]}</h1>
+              <span className="section-kicker">{viewLabels[view]}</span>
+              <h1>
+                {view === 'resumen'
+                  ? user.role === 'CLIENT'
+                    ? 'Portal empresarial del cliente'
+                    : `Panel de supervisión, ${displayName}`
+                  : viewLabels[view]}
+              </h1>
             </div>
-            {view === 'empresas' && <span className="period-button">{companies.length} empresas</span>}
+            {view === 'empresas' && <span className="period-button">{visibleCompanies.length} empresas</span>}
           </div>
 
           {pageError && <div className="notice error-notice" role="alert">{pageError}</div>}
-          {loadingData && <div className="notice">Cargando información de tu cuenta…</div>}
+          {loadingData && <div className="notice">Cargando información autorizada para tu sesión…</div>}
 
-          {!loadingData && view === 'resumen' && (
-            <>
+          {!loadingData && view === 'resumen' && user.role === 'CLIENT' && <PortalView />}
+
+          {!loadingData && view === 'resumen' && user.role !== 'CLIENT' && (
+            <div className="stack-gap">
               <section className="metrics" aria-label="Indicadores principales">
-                <Metric icon={<Building2 size={20} />} color="blue" label="Empresas accesibles"
-                  value={user.role === 'ADMIN' ? summary?.empresasActivas ?? 0 : companies.length}
-                  note={user.role === 'CLIENT' ? 'Vinculadas a tu cuenta' : 'Según tus permisos'} />
-                {user.role !== 'CLIENT' && (
-                  <>
-                    <Metric icon={<FileCheck2 size={20} />} color="amber" label="Observaciones"
-                      value={user.role === 'ADMIN' ? summary?.observaciones ?? 0 : findingCount}
-                      note="Hallazgos registrados" />
-                    <Metric icon={<CalendarDays size={20} />} color="green" label="Declaraciones pendientes"
-                      value={user.role === 'ADMIN' ? summary?.declaracionesPendientes ?? 0 : pendingDeclarations}
-                      note="Borrador, revisión u observada" />
-                    {user.role === 'ADMIN' && (
-                      <Metric icon={<ShieldCheck size={20} />} color="violet" label="Aprobaciones pendientes"
-                        value={summary?.aprobacionesPendientes ?? 0} note="Revisión administrativa" />
-                    )}
-                  </>
+                <Metric
+                  icon={<Building2 size={20} />}
+                  color="blue"
+                  label="Empresas bajo alcance"
+                  value={user.role === 'ADMIN' ? summary?.empresasActivas ?? companies.length : companies.length}
+                  note={user.role === 'ADMIN' ? 'Registradas en el estudio' : 'Asignadas a tu cuenta'}
+                />
+                <Metric
+                  icon={<FileCheck2 size={20} />}
+                  color="amber"
+                  label="Hallazgos de validación"
+                  value={totalFindings}
+                  note={`${unresolvedFindings} pendientes de decisión humana`}
+                />
+                <Metric
+                  icon={<CalendarDays size={20} />}
+                  color="green"
+                  label="Declaraciones en curso"
+                  value={user.role === 'ADMIN' ? summary?.declaracionesPendientes ?? pendingDeclarations : pendingDeclarations}
+                  note="Borrador, revisión u observadas"
+                />
+                <Metric
+                  icon={<ShieldCheck size={20} />}
+                  color="violet"
+                  label={user.role === 'ADMIN' ? 'Aprobaciones por decidir' : 'Comprobantes procesados'}
+                  value={user.role === 'ADMIN' ? summary?.aprobacionesPendientes ?? 0 : vouchers.length}
+                  note={user.role === 'ADMIN' ? 'Doble control pendiente' : 'Con origen y SHA-256'}
+                />
+              </section>
+
+              <div className="quick-shortcuts">
+                <button type="button" className="shortcut-card" onClick={() => setView('comprobantes')}>
+                  <div>
+                    <strong>Revisar comprobantes y sustentar hallazgos</strong>
+                    <span>{vouchers.length} comprobantes cargados · {unresolvedFindings} por resolver</span>
+                  </div>
+                  <ChevronRight size={18} />
+                </button>
+                <button type="button" className="shortcut-card" onClick={() => setView('declaraciones')}>
+                  <div>
+                    <strong>Ciclo de declaraciones con doble control</strong>
+                    <span>{declarations.length} expedientes con versiones inmutables</span>
+                  </div>
+                  <ChevronRight size={18} />
+                </button>
+                {user.role === 'ADMIN' && (
+                  <button type="button" className="shortcut-card" onClick={() => setView('auditoria')}>
+                    <div>
+                      <strong>Inspeccionar bitácora de trazabilidad</strong>
+                      <span>Eventos de seguridad, importaciones, resoluciones y aprobaciones</span>
+                    </div>
+                    <ChevronRight size={18} />
+                  </button>
                 )}
-              </section>
+              </div>
+
               <section className="panel">
-                <PanelHeader title={user.role === 'CLIENT' ? 'Tu empresa' : 'Empresas accesibles'}
-                  subtitle="Información consultada desde el backend" action={() => setView('empresas')} />
-                <CompanyTable companies={companies.slice(0, 5)} />
+                <PanelHeader
+                  title="Empresas bajo supervisión"
+                  subtitle="Aislamiento estricto según rol y asignaciones vigentes"
+                  action={() => setView('empresas')}
+                />
+                <CompanyTable companies={visibleCompanies.slice(0, 6)} />
               </section>
-            </>
+            </div>
           )}
 
           {!loadingData && view === 'empresas' && (
             <section className="panel">
-              <PanelHeader title="Empresas" subtitle="Empresas autorizadas para esta cuenta" />
+              <PanelHeader
+                title="Cartera de empresas autorizadas"
+                subtitle={user.role === 'CLIENT' ? 'Empresa vinculada a tu cuenta empresarial' : 'Empresas visibles según tus permisos'}
+              />
               <CompanyTable companies={visibleCompanies} />
             </section>
           )}
 
           {!loadingData && view === 'comprobantes' && internalRole && (
-            <section className="panel">
-              <PanelHeader title="Comprobantes" subtitle="Registros importados y validados por el sistema" />
-              {user.role === 'OPERATOR' && (
-                <form className="import-form" onSubmit={(event) => void handleImport(event)}>
-                  <label>
-                    Empresa
-                    <select value={selectedCompany} onChange={(event) => setSelectedCompany(event.target.value)} required>
-                      {companies.map((company) => <option key={company.ruc} value={company.ruc}>{company.name} · {company.ruc}</option>)}
-                    </select>
-                  </label>
-                  <label>
-                    Archivo CSV
-                    <input type="file" accept=".csv,text/csv" onChange={(event) => setImportFile(event.target.files?.[0] ?? null)} />
-                  </label>
-                  <button className="primary-button" type="submit" disabled={importBusy || !companies.length}>
-                    <Upload size={16} />{importBusy ? 'Importando…' : 'Importar CSV'}
-                  </button>
-                  {importMessage && <p className="import-result" role="status">{importMessage}</p>}
-                </form>
-              )}
-              <VoucherTable vouchers={vouchers} />
-            </section>
+            <VouchersView
+              companies={companies}
+              vouchers={vouchers}
+              userRole={user.role}
+              onRefresh={triggerRefresh}
+            />
           )}
 
           {!loadingData && view === 'declaraciones' && internalRole && (
-            <section className="panel">
-              <PanelHeader title="Declaraciones" subtitle="Borradores, revisiones y aprobaciones registradas" />
-              <DeclarationTable declarations={declarations} companies={companies} />
-            </section>
+            <DeclarationsView
+              companies={companies}
+              declarations={declarations}
+              user={user}
+              onRefresh={triggerRefresh}
+            />
           )}
 
-          {!loadingData && view === 'auditoria' && internalRole && (
-            <section className="panel">
-              <PanelHeader title="Auditoría" subtitle="Actividad registrada por el backend" />
-              <AuditTable events={auditEvents} />
-            </section>
+          {!loadingData && view === 'gestion' && user.role === 'ADMIN' && (
+            <AdminStudioView
+              companies={companies}
+              currentUsername={user.username}
+              onRefreshCompanies={triggerRefresh}
+            />
+          )}
+
+          {!loadingData && view === 'auditoria' && user.role === 'ADMIN' && (
+            <AuditView companies={companies} />
           )}
 
           {!loadingData && view === 'asistente' && internalRole && (
             <section className="panel assistant-panel">
-              <PanelHeader title="Asistente contable" subtitle="Consulta bajo demanda con Gemini y contexto mínimo" />
+              <PanelHeader
+                title="Asistente contable explicativo (RN-016)"
+                subtitle="Consulta orientativa con Gemini sobre comprobantes validados; nunca aprueba ni excluye por sí solo"
+              />
+              <div className="prompt-presets">
+                <span>Consultas sugeridas:</span>
+                <button
+                  type="button"
+                  className="preset-chip"
+                  onClick={() => setAssistantQuestion('Resume las observaciones y errores detectados en este período y qué sustento debería revisar el contador.')}
+                >
+                  Explicar observaciones del período
+                </button>
+                <button
+                  type="button"
+                  className="preset-chip"
+                  onClick={() => setAssistantQuestion('¿Qué comprobantes presentan diferencia aritmética o emisión fuera del período y cuál es su impacto operativo?')}
+                >
+                  Revisar discrepancias de importes y fechas
+                </button>
+              </div>
               <form className="assistant-form" onSubmit={(event) => void handleAskAssistant(event)}>
                 <div className="assistant-fields">
                   <label>
-                    Empresa
+                    Empresa autorizada
                     <select
                       value={assistantCompany}
                       onChange={(event) => {
@@ -478,7 +597,7 @@ function App() {
                       required
                     >
                       {companies.map((company) => (
-                        <option key={company.ruc} value={company.ruc}>{company.name} · {company.ruc}</option>
+                        <option key={company.ruc} value={company.ruc}>{company.name} ({company.ruc})</option>
                       ))}
                     </select>
                   </label>
@@ -496,32 +615,32 @@ function App() {
                   </label>
                 </div>
                 <label>
-                  ¿Qué quieres revisar?
+                  Pregunta para revisión contable
                   <textarea
                     value={assistantQuestion}
                     onChange={(event) => setAssistantQuestion(event.target.value)}
                     maxLength={1200}
                     rows={4}
-                    placeholder="Por ejemplo: explica las observaciones registradas para este período."
+                    placeholder="Por ejemplo: explica las observaciones registradas para este período y qué evidencia conviene solicitar."
                     required
                   />
                 </label>
                 <p className="assistant-privacy">
-                  Al enviar, se comparte con Gemini tu pregunta y hasta 10 comprobantes resumidos de la empresa seleccionada.
-                  No se envían archivos originales ni se modifica información contable.
+                  Privacidad y control: se envían únicamente tu consulta y hasta 10 comprobantes resumidos de la empresa seleccionada (`store: false`). No se envían archivos originales ni credenciales.
                 </p>
                 <button className="primary-button" type="submit" disabled={assistantBusy || !companies.length}>
-                  <Sparkles size={16} />{assistantBusy ? 'Consultando…' : 'Consultar a Gemini'}
+                  <Sparkles size={16} /> {assistantBusy ? 'Consultando a Gemini…' : 'Consultar asistente IA'}
                 </button>
                 {assistantError && <p className="form-error" role="alert">{assistantError}</p>}
               </form>
               {assistantResult && (
                 <div className="assistant-answer">
                   <div className="assistant-answer-heading">
-                    <strong>Respuesta orientativa</strong><span>{assistantResult.model}</span>
+                    <strong>Recomendación orientativa (requiere criterio del contador)</strong>
+                    <span>Modelo: {assistantResult.model}</span>
                   </div>
                   <p>{assistantResult.answer}</p>
-                  <small>{assistantResult.contextNotice} Requiere revisión humana.</small>
+                  <small>{assistantResult.contextNotice}</small>
                 </div>
               )}
             </section>
@@ -548,7 +667,7 @@ function Metric({
   return (
     <article>
       <div className={`metric-icon ${color}`}>{icon}</div>
-      <div><span>{label}</span><strong>{value}</strong><small>{note}</small></div>
+      <div><span>{label}</span><strong className="num-col">{value}</strong><small>{note}</small></div>
     </article>
   )
 }
@@ -565,98 +684,59 @@ function PanelHeader({
   return (
     <div className="panel-header">
       <div><h2>{title}</h2><p>{subtitle}</p></div>
-      {action && <button className="secondary-button" type="button" onClick={action}>Ver todas <ChevronRight size={16} /></button>}
+      {action && (
+        <button className="secondary-button" type="button" onClick={action}>
+          Ver cartera completa <ChevronRight size={16} />
+        </button>
+      )}
     </div>
   )
 }
 
 function CompanyTable({ companies }: { companies: Company[] }) {
-  if (!companies.length) return <EmptyState>Tu cuenta todavía no tiene empresas asignadas.</EmptyState>
+  if (!companies.length) return <div className="empty-state">No hay empresas asignadas para este filtro.</div>
   return (
     <div className="table-wrap">
       <table>
-        <thead><tr><th>EMPRESA</th><th>RÉGIMEN</th><th>RESPONSABLE</th><th>VENCIMIENTO</th><th>ESTADO</th></tr></thead>
+        <thead>
+          <tr>
+            <th>Empresa y RUC</th>
+            <th>Régimen</th>
+            <th>Operador asignado</th>
+            <th>Cronograma</th>
+            <th>Estado</th>
+          </tr>
+        </thead>
         <tbody>
           {companies.map((company) => (
             <tr key={company.ruc}>
-              <td><div className="company"><div className="company-logo">{company.name.charAt(0)}</div><div><strong>{company.name}</strong><span>RUC {company.ruc}</span></div></div></td>
+              <td>
+                <div className="company">
+                  <div className="company-logo">{company.name.charAt(0)}</div>
+                  <div>
+                    <strong>{company.name}</strong>
+                    <span className="mono-text">RUC {company.ruc}</span>
+                  </div>
+                </div>
+              </td>
               <td>{company.regime}</td>
-              <td>{company.operator || '—'}</td>
+              <td>{company.operator || ' Acceso restringido '}</td>
               <td>{company.due || '—'}</td>
-              <td>{company.status ? <span className={`status ${company.status === 'Al día' ? 'ok' : 'pending'}`}>{company.status}</span> : '—'}</td>
+              <td>
+                {company.status ? (
+                  <span className={`status ${company.status === 'Al día' ? 'ok' : 'pending'}`}>
+                    {company.status}
+                  </span>
+                ) : (
+                  <span className="status ok">Vinculada</span>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   )
-}
-
-function VoucherTable({ vouchers }: { vouchers: Voucher[] }) {
-  if (!vouchers.length) return <EmptyState>No hay comprobantes para mostrar.</EmptyState>
-  return (
-    <div className="table-wrap">
-      <table>
-        <thead><tr><th>DOCUMENTO</th><th>EMPRESA</th><th>PERÍODO</th><th>FECHA</th><th>TOTAL</th><th>VALIDACIÓN</th></tr></thead>
-        <tbody>
-          {vouchers.map((voucher) => (
-            <tr key={voucher.id}>
-              <td><strong>{voucher.documentType} {voucher.series}-{voucher.documentNumber}</strong><span className="cell-subtitle">RUC contraparte {voucher.counterpartyRuc}</span></td>
-              <td>{voucher.companyRuc}</td><td>{voucher.period}</td><td>{voucher.issueDate}</td>
-              <td>{new Intl.NumberFormat('es-PE', { style: 'currency', currency: voucher.currency }).format(voucher.total)}</td>
-              <td><span className={`status ${voucher.findings.length ? 'pending' : 'ok'}`}>{voucher.validationMeaning || voucher.validationStatus}</span></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-function DeclarationTable({ declarations, companies }: { declarations: Declaration[]; companies: Company[] }) {
-  const companyNames = new Map(companies.map((company) => [company.ruc, company.name]))
-  if (!declarations.length) return <EmptyState>No hay declaraciones registradas.</EmptyState>
-  return (
-    <div className="table-wrap">
-      <table>
-        <thead><tr><th>EMPRESA</th><th>PERÍODO</th><th>TIPO</th><th>ESTADO</th><th>PREPARADA POR</th><th>ACTUALIZADA</th></tr></thead>
-        <tbody>
-          {declarations.map((declaration) => (
-            <tr key={declaration.id}>
-              <td>{companyNames.get(declaration.companyRuc) || declaration.companyRuc}</td>
-              <td>{declaration.period}</td><td>{declaration.declarationType}</td>
-              <td><span className={`status ${declaration.status === 'APROBADA' || declaration.status === 'PRESENTADA' ? 'ok' : 'pending'}`}>{declaration.status}</span></td>
-              <td>{declaration.preparedBy}</td><td>{new Date(declaration.updatedAt).toLocaleString('es-PE')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-function AuditTable({ events }: { events: AuditEvent[] }) {
-  if (!events.length) return <EmptyState>No hay eventos de auditoría para mostrar.</EmptyState>
-  return (
-    <div className="table-wrap">
-      <table>
-        <thead><tr><th>FECHA</th><th>USUARIO</th><th>EMPRESA</th><th>ENTIDAD</th><th>OPERACIÓN</th></tr></thead>
-        <tbody>
-          {events.map((event) => (
-            <tr key={event.id}>
-              <td>{new Date(event.occurredAt).toLocaleString('es-PE')}</td>
-              <td>{event.actor}</td><td>{event.companyRuc || '—'}</td>
-              <td>{event.entityType} {event.entityId}</td><td>{event.operation}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-function EmptyState({ children }: { children: ReactNode }) {
-  return <div className="empty-state">{children}</div>
 }
 
 export default App
