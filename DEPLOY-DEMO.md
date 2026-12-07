@@ -1,6 +1,11 @@
 # Guía de Despliegue Gratuito (Opción 2: Neon + Render + Vercel) y Guion de Demo
 
-Esta guía describe paso a paso cómo publicar **Balancia** en Internet de forma **100% gratuita (\$0 y sin tarjeta de crédito)** usando el repositorio conectado a GitHub, y cómo conducir una presentación en vivo mostrando todos los roles y la trazabilidad completa.
+> **Entorno de demostración ya desplegado y activo:**
+> - **Aplicación Web (Vercel):** `https://balancia-demo-black.vercel.app`
+> - **API Backend Docker (Render):** `https://balancia-contable-api.onrender.com/api/health`
+> - **Base de datos (Neon Lakebase Postgres):** Proyecto `Balencia-DEMO` (`old-bread-42996424`, rama `production`, `DATABASE_URL` pooled + `DATABASE_URL_UNPOOLED` directa para Flyway).
+
+Esta guía describe cómo está publicado **Balancia** en Internet de forma **100% gratuita (\$0)** usando el repositorio conectado a GitHub, y cómo conducir una presentación en vivo mostrando todos los roles y la trazabilidad completa.
 
 ---
 
