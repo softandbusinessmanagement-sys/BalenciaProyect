@@ -3,7 +3,9 @@ import { CalendarClock, CheckCircle2, Download, FileSpreadsheet, ShieldCheck } f
 import { getClientPortalSummary, getClientReportDownloadUrl } from '../api'
 import type { ClientPortalSummary } from '../api'
 
-export function PortalView() {
+type PortalSection = 'resumen' | 'empresa' | 'compras' | 'ventas' | 'declaraciones' | 'calendario' | 'reportes'
+
+export function PortalView({ section = 'resumen' }: { section?: PortalSection }) {
   const [period, setPeriod] = useState('')
   const [data, setData] = useState<ClientPortalSummary | null>(null)
   const [loadedPeriod, setLoadedPeriod] = useState<string | null>(null)
@@ -40,6 +42,15 @@ export function PortalView() {
 
   const fmtPen = (val: number) =>
     new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(val)
+  const vouchers = data.vouchers.filter((voucher) =>
+    section === 'compras' ? voucher.voucherType === 'COMPRA'
+      : section === 'ventas' ? voucher.voucherType === 'VENTA'
+        : true,
+  )
+  const showSummary = section === 'resumen'
+  const showDeclarations = section === 'resumen' || section === 'declaraciones'
+  const showObligations = section === 'resumen' || section === 'calendario'
+  const showVouchers = section === 'resumen' || section === 'compras' || section === 'ventas'
 
   return (
     <div className="stack-gap">
@@ -49,7 +60,7 @@ export function PortalView() {
           <h2>{data.company.name}</h2>
           <p>
             RUC {data.company.ruc} · Régimen {data.company.regime} · Cronograma SUNAT último dígito{' '}
-            <strong>{data.company.rucLastDigit}</strong> (próximo vencimiento: {data.company.due})
+            <strong>{data.company.rucLastDigit}</strong> (vencimiento referencial: {data.company.due})
           </p>
         </div>
         <div className="toolbar-actions">
@@ -62,17 +73,37 @@ export function PortalView() {
             <option value="2026-12">2026-12 (Diciembre)</option>
             <option value="2026-11">2026-11 (Noviembre)</option>
           </select>
-          <a
-            className="primary-button link-button"
-            href={getClientReportDownloadUrl(period || undefined)}
-            download
-          >
-            <Download size={15} /> Descargar reporte CSV (Excel)
-          </a>
+          {(section === 'resumen' || section === 'reportes') && (
+            <a
+              className="primary-button link-button"
+              href={getClientReportDownloadUrl(period || undefined)}
+              download
+            >
+              <Download size={15} /> Descargar reporte CSV (Excel)
+            </a>
+          )}
         </div>
       </section>
 
-      <section className="metrics" aria-label="Resumen empresarial">
+      {section === 'empresa' && (
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Información de mi empresa</h2>
+              <p>Datos vinculados a tu cuenta y alcance autorizado del portal.</p>
+            </div>
+          </div>
+          <dl className="client-company-details">
+            <div><dt>Razón social</dt><dd>{data.company.name}</dd></div>
+            <div><dt>RUC</dt><dd>{data.company.ruc}</dd></div>
+            <div><dt>Régimen tributario</dt><dd>{data.company.regime}</dd></div>
+            <div><dt>Último dígito RUC</dt><dd>{data.company.rucLastDigit}</dd></div>
+            <div><dt>Vencimiento referencial</dt><dd>{data.company.due}</dd></div>
+          </dl>
+        </section>
+      )}
+
+      {(showSummary || section === 'reportes') && <section className="metrics" aria-label="Resumen empresarial">
         <article>
           <div className="metric-icon blue"><FileSpreadsheet size={20} /></div>
           <div>
@@ -105,13 +136,13 @@ export function PortalView() {
             <small>Aprobadas o presentadas ante SUNAT</small>
           </div>
         </article>
-      </section>
+      </section>}
 
-      <div className="two-panel-grid">
+      {showObligations && (
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2><CalendarClock size={16} /> Calendario tributario y alertas</h2>
+              <h2><CalendarClock size={16} /> Calendario tributario</h2>
               <p>Obligaciones según régimen y último dígito de RUC ({data.company.rucLastDigit})</p>
             </div>
           </div>
@@ -127,9 +158,12 @@ export function PortalView() {
                 </span>
               </div>
             ))}
+            {data.obligations.length === 0 && <div className="empty-state">No hay obligaciones registradas para este período.</div>}
           </div>
         </section>
+      )}
 
+      {showDeclarations && (
         <section className="panel">
           <div className="panel-header">
             <div>
@@ -175,16 +209,19 @@ export function PortalView() {
             </div>
           )}
         </section>
-      </div>
+      )}
 
-      <section className="panel">
+      {showVouchers && <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Comprobantes de compras y ventas de tu empresa ({data.vouchers.length})</h2>
+            <h2>
+              {section === 'compras' ? 'Compras' : section === 'ventas' ? 'Ventas' : 'Comprobantes de compras y ventas'}
+              {' '}({vouchers.length})
+            </h2>
             <p>Estados operativos autorizados por el estudio contable</p>
           </div>
         </div>
-        {data.vouchers.length === 0 ? (
+        {vouchers.length === 0 ? (
           <div className="empty-state">No se encontraron comprobantes registrados para este período.</div>
         ) : (
           <div className="table-wrap">
@@ -200,7 +237,7 @@ export function PortalView() {
                 </tr>
               </thead>
               <tbody>
-                {data.vouchers.map((v) => (
+                {vouchers.map((v) => (
                   <tr key={v.id}>
                     <td><span className="badge-tag">{v.voucherType}</span></td>
                     <td><strong>{v.documentType} {v.series}-{v.documentNumber}</strong></td>
@@ -222,7 +259,19 @@ export function PortalView() {
             </table>
           </div>
         )}
-      </section>
+      </section>}
+
+      {section === 'reportes' && (
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Reportes de mi empresa</h2>
+              <p>Descarga un archivo CSV con comprobantes del período seleccionado.</p>
+            </div>
+          </div>
+          <p className="muted-copy">El reporte contiene únicamente información autorizada para esta empresa. La exportación queda registrada por el servidor.</p>
+        </section>
+      )}
     </div>
   )
 }

@@ -26,10 +26,11 @@ type Props = {
   companies: Company[]
   vouchers: Voucher[]
   userRole: UserRole
+  voucherTypeFilter?: 'COMPRA' | 'VENTA'
   onRefresh: () => void
 }
 
-export function VouchersView({ companies, vouchers, userRole, onRefresh }: Props) {
+export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter, onRefresh }: Props) {
   const [companyFilter, setCompanyFilter] = useState('')
   const [periodFilter, setPeriodFilter] = useState('')
   const [selectedCompanyForImport, setSelectedCompanyForImport] = useState(companies[0]?.ruc ?? '')
@@ -55,11 +56,12 @@ export function VouchersView({ companies, vouchers, userRole, onRefresh }: Props
 
   const filteredVouchers = useMemo(() => {
     return vouchers.filter((v) => {
+      if (voucherTypeFilter && v.voucherType !== voucherTypeFilter) return false
       if (companyFilter && v.companyRuc !== companyFilter) return false
       if (periodFilter && !v.period.includes(periodFilter.trim())) return false
       return true
     })
-  }, [vouchers, companyFilter, periodFilter])
+  }, [vouchers, voucherTypeFilter, companyFilter, periodFilter])
 
   const selectedVoucher = useMemo(
     () => filteredVouchers.find((v) => v.id === selectedVoucherId) ?? filteredVouchers[0] ?? null,
@@ -201,7 +203,10 @@ export function VouchersView({ companies, vouchers, userRole, onRefresh }: Props
       <section className="panel">
         <div className="panel-header wrap-header">
           <div>
-            <h2>Registro e importación de comprobantes</h2>
+            <h2>
+              {voucherTypeFilter === 'COMPRA' ? 'Compras' : voucherTypeFilter === 'VENTA' ? 'Ventas' : 'Comprobantes'}
+              {' · Registro e importación'}
+            </h2>
             <p>Control de duplicados por origen e identidad de negocio, con huella SHA-256 por lote</p>
           </div>
           <div className="toolbar-actions">

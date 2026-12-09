@@ -12,12 +12,13 @@ import {
 import type { AdminUserSummary, Company, UserRole } from '../api'
 
 type Props = {
+  section: 'empresas' | 'usuarios' | 'clientes' | 'asignaciones'
   companies: Company[]
   currentUsername: string
   onRefreshCompanies: () => void
 }
 
-export function AdminStudioView({ companies, currentUsername, onRefreshCompanies }: Props) {
+export function AdminStudioView({ section, companies, currentUsername, onRefreshCompanies }: Props) {
   const [users, setUsers] = useState<AdminUserSummary[]>([])
   const [loadedInitial, setLoadedInitial] = useState(false)
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
@@ -32,7 +33,8 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
   // New user form
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [role, setRole] = useState<UserRole>('OPERATOR')
+  const [selectedRole, setSelectedRole] = useState<UserRole>('OPERATOR')
+  const role: UserRole = section === 'clientes' ? 'CLIENT' : selectedRole
   const [clientCompanyRuc, setClientCompanyRuc] = useState(companies[0]?.ruc ?? '')
 
   // Assignment selector per operator
@@ -40,6 +42,12 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
 
   const effectiveClientRuc = clientCompanyRuc || companies[0]?.ruc || ''
   const loading = !loadedInitial
+  const visibleUsers = users.filter((user) => {
+    if (section === 'clientes') return user.role === 'CLIENT'
+    if (section === 'asignaciones') return user.role === 'OPERATOR'
+    if (section === 'usuarios') return user.role !== 'CLIENT'
+    return false
+  })
 
   async function loadUsers() {
     try {
@@ -207,7 +215,7 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
         </div>
       )}
 
-      <div className="two-panel-grid">
+      {section === 'empresas' && (
         <section className="panel">
           <div className="panel-header">
             <div>
@@ -261,12 +269,14 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
             </button>
           </form>
         </section>
+      )}
 
+      {(section === 'usuarios' || section === 'clientes') && (
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2><UserPlus size={16} /> Crear cuenta de acceso (RF-002 / RN-007)</h2>
-              <p>Provisiona operadores contables, clientes empresariales o administradores</p>
+              <h2><UserPlus size={16} /> {section === 'clientes' ? 'Crear acceso de cliente' : 'Crear usuario del estudio'}</h2>
+              <p>{section === 'clientes' ? 'Vincula la cuenta a una única empresa empresarial' : 'Provisiona operadores contables y administradores'}</p>
             </div>
           </div>
           <form className="compact-form padded-form" onSubmit={(e) => void handleCreateUser(e)}>
@@ -283,10 +293,15 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
               </label>
               <label>
                 Rol en plataforma
-                <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
-                  <option value="OPERATOR">OPERATOR (Operador contable)</option>
-                  <option value="CLIENT">CLIENT (Portal empresarial)</option>
-                  <option value="ADMIN">ADMIN (Supervisor estudio)</option>
+                <select value={role} onChange={(e) => setSelectedRole(e.target.value as UserRole)} disabled={section === 'clientes'}>
+                  {section === 'clientes' ? (
+                    <option value="CLIENT">CLIENT (Portal empresarial)</option>
+                  ) : (
+                    <>
+                      <option value="OPERATOR">OPERATOR (Operador contable)</option>
+                      <option value="ADMIN">ADMIN (Supervisor estudio)</option>
+                    </>
+                  )}
                 </select>
               </label>
             </div>
@@ -325,13 +340,22 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
             </button>
           </form>
         </section>
-      </div>
+      )}
 
-      <section className="panel">
+      {section !== 'empresas' && <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>Directorio de usuarios y asignaciones de empresas ({users.length})</h2>
-            <p>Aislamiento operativo: cada operador solo accede y modifica las empresas asignadas aquí</p>
+            <h2>
+              {section === 'clientes' ? 'Clientes empresariales' : section === 'asignaciones' ? 'Asignaciones de operadores' : 'Usuarios del estudio'}
+              {' '}({visibleUsers.length})
+            </h2>
+            <p>
+              {section === 'clientes'
+                ? 'Cada cuenta de cliente solo puede consultar la información autorizada de su empresa.'
+                : section === 'asignaciones'
+                  ? 'Los operadores solo acceden a las empresas asignadas aquí.'
+                  : 'Administra cuentas del equipo y su estado de acceso.'}
+            </p>
           </div>
         </div>
 
@@ -343,19 +367,19 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
               <thead>
                 <tr>
                   <th>Usuario</th>
-                  <th>Rol</th>
+                  {section !== 'asignaciones' && <th>Rol</th>}
                   <th>Estado</th>
-                  <th>Alcance de empresas (RUC)</th>
-                  <th>Asignar empresa a operador</th>
+                  <th>{section === 'clientes' ? 'Empresa vinculada' : 'Alcance de empresas (RUC)'}</th>
+                  {section === 'asignaciones' && <th>Asignar empresa</th>}
                 </tr>
               </thead>
               <tbody>
-                {users.map((u) => {
+                {visibleUsers.map((u) => {
                   const unassignedCompanies = companies.filter((c) => !u.assignedCompanies.includes(c.ruc))
                   return (
                     <tr key={u.id}>
                       <td><strong>{u.username}</strong></td>
-                      <td><span className="badge-tag">{u.role}</span></td>
+                      {section !== 'asignaciones' && <td><span className="badge-tag">{u.role}</span></td>}
                       <td>
                         <span className={`status ${u.enabled ? 'ok' : 'danger'}`}>
                           {u.enabled ? 'Activa' : 'Desactivada'}
@@ -372,7 +396,11 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
                         )}
                       </td>
                       <td>
-                        {u.role === 'ADMIN' ? (
+                        {u.role === 'CLIENT' && u.clientCompanyRuc ? (
+                          <span className="ruc-chip">
+                            {companies.find((company) => company.ruc === u.clientCompanyRuc)?.name ?? 'Empresa vinculada'} · {u.clientCompanyRuc}
+                          </span>
+                        ) : u.role === 'ADMIN' ? (
                           <span className="muted-copy">Todas las empresas del estudio</span>
                         ) : u.assignedCompanies.length === 0 ? (
                           <span className="muted-copy">Sin empresas asignadas</span>
@@ -381,7 +409,7 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
                             {u.assignedCompanies.map((assignedRuc) => (
                               <span key={assignedRuc} className="ruc-chip">
                                 {assignedRuc}
-                                {u.role === 'OPERATOR' && (
+                                {section === 'asignaciones' && u.role === 'OPERATOR' && (
                                   <button
                                     type="button"
                                     aria-label={`Quitar ${assignedRuc}`}
@@ -396,7 +424,7 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
                           </div>
                         )}
                       </td>
-                      <td>
+                      {section === 'asignaciones' && <td>
                         {u.role === 'OPERATOR' && unassignedCompanies.length > 0 ? (
                           <div className="inline-assign">
                             <select
@@ -422,15 +450,18 @@ export function AdminStudioView({ companies, currentUsername, onRefreshCompanies
                         ) : (
                           <span className="muted-copy">—</span>
                         )}
-                      </td>
+                      </td>}
                     </tr>
                   )
                 })}
+                {visibleUsers.length === 0 && (
+                  <tr><td colSpan={4}>No hay cuentas para mostrar en este módulo.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
         )}
-      </section>
+      </section>}
     </div>
   )
 }

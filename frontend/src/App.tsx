@@ -2,15 +2,23 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   Activity,
+  Bell,
   Building2,
   CalendarDays,
   ChevronRight,
+  ContactRound,
   FileCheck2,
+  FileDown,
+  Files,
   LayoutDashboard,
   LogOut,
+  MessageSquareText,
+  ReceiptText,
   Scale,
   Search,
   ShieldCheck,
+  Settings,
+  ShoppingCart,
   Sparkles,
   Users,
 } from 'lucide-react'
@@ -47,30 +55,75 @@ import './App.css'
 type ViewId =
   | 'resumen'
   | 'empresas'
+  | 'compras'
+  | 'ventas'
   | 'comprobantes'
   | 'declaraciones'
-  | 'gestion'
+  | 'calendario'
+  | 'reportes'
+  | 'usuarios'
+  | 'clientes'
+  | 'asignaciones'
   | 'auditoria'
   | 'asistente'
+  | 'alertas'
+  | 'documentos'
+  | 'solicitudes'
+  | 'configuracion'
 
 const viewLabels: Record<ViewId, string> = {
   resumen: 'Resumen',
   empresas: 'Empresas',
+  compras: 'Compras',
+  ventas: 'Ventas',
   comprobantes: 'Comprobantes',
   declaraciones: 'Declaraciones',
-  gestion: 'Gestión del estudio',
+  usuarios: 'Usuarios',
+  clientes: 'Clientes',
+  asignaciones: 'Asignaciones',
   auditoria: 'Auditoría y trazabilidad',
+  calendario: 'Calendario tributario',
+  reportes: 'Reportes',
   asistente: 'Asistente IA',
+  alertas: 'Alertas de trabajo',
+  documentos: 'Documentos',
+  solicitudes: 'Solicitudes',
+  configuracion: 'Configuración',
 }
 
 const viewIcons = {
   resumen: LayoutDashboard,
   empresas: Building2,
+  compras: ShoppingCart,
+  ventas: ReceiptText,
   comprobantes: FileCheck2,
   declaraciones: CalendarDays,
-  gestion: Users,
+  usuarios: Users,
+  clientes: ContactRound,
+  asignaciones: ContactRound,
   auditoria: Activity,
+  calendario: CalendarDays,
+  reportes: FileDown,
   asistente: Sparkles,
+  alertas: Bell,
+  documentos: Files,
+  solicitudes: MessageSquareText,
+  configuracion: Settings,
+}
+
+const unavailableViews = new Set<ViewId>(['documentos', 'solicitudes', 'configuracion'])
+
+function isUnavailableView(view: ViewId, role: UserRole): boolean {
+  return unavailableViews.has(view)
+    || ((view === 'calendario' || view === 'reportes') && role !== 'CLIENT')
+}
+
+function unavailableViewReason(view: ViewId): string {
+  if (view === 'documentos') return 'La gestión y carga de documentos aún no cuenta con una API conectada.'
+  if (view === 'solicitudes') return 'El servidor todavía no ofrece el flujo de solicitudes empresariales.'
+  if (view === 'calendario') return 'El calendario interno requiere fechas de vencimiento verificadas por el servidor.'
+  if (view === 'reportes') return 'Los reportes de estudio todavía no tienen un endpoint habilitado.'
+  return 'La configuración del estudio todavía no se gestiona desde el servidor.'
 }
 
 const roleLabels: Record<UserRole, string> = {
@@ -296,10 +349,10 @@ function App() {
 
   const internalRole = user?.role === 'ADMIN' || user?.role === 'OPERATOR'
   const navigation: ViewId[] = user?.role === 'CLIENT'
-    ? ['resumen', 'empresas']
+    ? ['resumen', 'empresas', 'compras', 'ventas', 'declaraciones', 'calendario', 'reportes', 'documentos', 'solicitudes']
     : user?.role === 'ADMIN'
-      ? ['resumen', 'empresas', 'comprobantes', 'declaraciones', 'gestion', 'auditoria', 'asistente']
-      : ['resumen', 'empresas', 'comprobantes', 'declaraciones', 'asistente']
+      ? ['resumen', 'empresas', 'usuarios', 'clientes', 'asignaciones', 'compras', 'ventas', 'declaraciones', 'calendario', 'reportes', 'asistente', 'alertas', 'auditoria', 'documentos', 'configuracion']
+      : ['resumen', 'empresas', 'compras', 'ventas', 'documentos', 'declaraciones', 'calendario', 'alertas', 'asistente']
 
   function triggerRefresh() {
     setRefreshKey((k) => k + 1)
@@ -310,6 +363,11 @@ function App() {
     setLoginError('')
     try {
       const currentUser = await signIn(username, password)
+      if (selectedPortal && currentUser.role !== selectedPortal) {
+        await signOut()
+        setLoginError(`Esta cuenta pertenece al portal ${roleLabels[currentUser.role]}. Selecciona ese espacio para continuar.`)
+        return
+      }
       setUser(currentUser)
       setAuthState('signed-in')
       setView(currentUser.role === 'OPERATOR' ? 'empresas' : 'resumen')
@@ -416,6 +474,21 @@ function App() {
         <nav className="main-nav" aria-label="Navegación principal">
           {navigation.map((item) => {
             const Icon = viewIcons[item]
+            if (isUnavailableView(item, user.role)) {
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  className="nav-unavailable"
+                  disabled
+                  title={unavailableViewReason(item)}
+                  aria-label={`${viewLabels[item]}, próximamente`}
+                >
+                  <Icon size={18} />
+                  <span>{viewLabels[item]}<small>Próximamente</small></span>
+                </button>
+              )
+            }
             return (
               <a
                 key={item}
@@ -488,15 +561,15 @@ function App() {
                     ? 'Portal empresarial del cliente'
                     : `Panel de supervisión, ${displayName}`
                   : view === 'empresas'
-                    ? user.role === 'ADMIN'
+                    ? user.role === 'CLIENT'
+                      ? 'Mi empresa'
+                      : user.role === 'ADMIN'
                       ? 'Empresas del estudio'
-                      : user.role === 'OPERATOR'
-                        ? 'Mis empresas'
-                        : 'Mi empresa'
+                      : 'Mis empresas'
                     : viewLabels[view]}
               </h1>
             </div>
-            {view === 'empresas' && <span className="period-button">{visibleCompanies.length} empresas</span>}
+            {view === 'empresas' && user.role !== 'CLIENT' && <span className="period-button">{visibleCompanies.length} empresas</span>}
           </div>
 
           {pageError && <div className="notice error-notice" role="alert">{pageError}</div>}
@@ -613,13 +686,15 @@ function App() {
             </div>
           )}
 
-          {!loadingData && view === 'empresas' && (
-            <section className="panel">
-              <PanelHeader
-                title={user.role === 'OPERATOR' ? 'Empresas asignadas a mi cuenta' : 'Cartera de empresas autorizadas'}
-                subtitle={user.role === 'CLIENT' ? 'Empresa vinculada a tu cuenta empresarial' : 'Empresas visibles según tus permisos'}
-              />
-              {user.role !== 'CLIENT' && (
+          {!loadingData && view === 'empresas' && user.role === 'CLIENT' && <PortalView section="empresa" />}
+
+          {!loadingData && view === 'empresas' && user.role !== 'CLIENT' && (
+            <div className="stack-gap">
+              <section className="panel">
+                <PanelHeader
+                  title={user.role === 'OPERATOR' ? 'Empresas asignadas a mi cuenta' : 'Cartera de empresas autorizadas'}
+                  subtitle="Empresas visibles según tus permisos"
+                />
                 <div className="company-filters">
                   <label>
                     Estado
@@ -630,19 +705,38 @@ function App() {
                   </label>
                   <span>{visibleCompanies.length} resultado{visibleCompanies.length === 1 ? '' : 's'}</span>
                 </div>
+                <CompanyTable companies={visibleCompanies} />
+              </section>
+              {user.role === 'ADMIN' && (
+                <AdminStudioView
+                  section="empresas"
+                  companies={companies}
+                  currentUsername={user.username}
+                  onRefreshCompanies={triggerRefresh}
+                />
               )}
-              <CompanyTable companies={visibleCompanies} />
-            </section>
+            </div>
           )}
 
-          {!loadingData && view === 'comprobantes' && internalRole && (
+          {!loadingData && (view === 'compras' || view === 'ventas' || view === 'comprobantes') && user.role === 'CLIENT' && (
+            <PortalView section={view === 'compras' ? 'compras' : view === 'ventas' ? 'ventas' : 'resumen'} />
+          )}
+
+          {!loadingData && (view === 'compras' || view === 'ventas' || view === 'comprobantes') && internalRole && (
             <VouchersView
               companies={companies}
               vouchers={vouchers}
               userRole={user.role}
+              voucherTypeFilter={view === 'compras' ? 'COMPRA' : view === 'ventas' ? 'VENTA' : undefined}
               onRefresh={triggerRefresh}
             />
           )}
+
+          {!loadingData && view === 'declaraciones' && user.role === 'CLIENT' && <PortalView section="declaraciones" />}
+
+          {!loadingData && view === 'calendario' && user.role === 'CLIENT' && <PortalView section="calendario" />}
+
+          {!loadingData && view === 'reportes' && user.role === 'CLIENT' && <PortalView section="reportes" />}
 
           {!loadingData && view === 'declaraciones' && internalRole && (
             <DeclarationsView
@@ -653,8 +747,9 @@ function App() {
             />
           )}
 
-          {!loadingData && view === 'gestion' && user.role === 'ADMIN' && (
+          {!loadingData && (view === 'usuarios' || view === 'clientes' || view === 'asignaciones') && user.role === 'ADMIN' && (
             <AdminStudioView
+              section={view}
               companies={companies}
               currentUsername={user.username}
               onRefreshCompanies={triggerRefresh}
@@ -759,6 +854,41 @@ function App() {
                   </div>
                 </div>
               )}
+            </section>
+          )}
+
+          {!loadingData && view === 'alertas' && internalRole && (
+            <section className="panel">
+              <PanelHeader
+                title="Alertas de trabajo"
+                subtitle="Pendientes calculados desde los datos disponibles; no son notificaciones persistentes."
+              />
+              <div className="dashboard-alert-list">
+                {unresolvedFindings > 0 && (
+                  <button type="button" className="dashboard-alert-row" onClick={() => setView('comprobantes')}>
+                    <span className="dashboard-alert-icon amber"><FileCheck2 size={17} /></span>
+                    <span><strong>Observaciones por revisar</strong><small>Requieren evaluación del operador</small></span>
+                    <b className="status pending">{unresolvedFindings}</b>
+                  </button>
+                )}
+                {pendingDeclarations > 0 && (
+                  <button type="button" className="dashboard-alert-row" onClick={() => setView('declaraciones')}>
+                    <span className="dashboard-alert-icon blue"><CalendarDays size={17} /></span>
+                    <span><strong>Declaraciones en curso</strong><small>Borradores, pendientes de aprobación u observadas</small></span>
+                    <b className="status pending">{pendingDeclarations}</b>
+                  </button>
+                )}
+                {user.role === 'ADMIN' && (summary?.aprobacionesPendientes ?? 0) > 0 && (
+                  <button type="button" className="dashboard-alert-row" onClick={() => setView('declaraciones')}>
+                    <span className="dashboard-alert-icon blue"><ShieldCheck size={17} /></span>
+                    <span><strong>Aprobaciones pendientes</strong><small>Requieren revisión del administrador</small></span>
+                    <b className="status pending">{summary?.aprobacionesPendientes}</b>
+                  </button>
+                )}
+                {unresolvedFindings === 0 && pendingDeclarations === 0 && !(user.role === 'ADMIN' && (summary?.aprobacionesPendientes ?? 0) > 0) && (
+                  <div className="dashboard-clear"><ShieldCheck size={19} /><span>No hay pendientes de seguimiento registrados.</span></div>
+                )}
+              </div>
             </section>
           )}
         </div>
