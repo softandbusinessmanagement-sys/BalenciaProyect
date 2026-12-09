@@ -8,6 +8,7 @@ import {
   FileCheck2,
   LayoutDashboard,
   LogOut,
+  Scale,
   Search,
   ShieldCheck,
   Sparkles,
@@ -25,6 +26,7 @@ import {
   signIn,
   signOut,
 } from './api'
+import LandingPage from './LandingPage'
 import type {
   AssistantResponse,
   Company,
@@ -32,6 +34,7 @@ import type {
   Declaration,
   DemoAccountInfo,
   SessionUser,
+  UserRole,
   Voucher,
 } from './api'
 import { AdminStudioView } from './components/AdminStudioView'
@@ -70,16 +73,26 @@ const viewIcons = {
   asistente: Sparkles,
 }
 
+const roleLabels: Record<UserRole, string> = {
+  ADMIN: 'Administrador',
+  OPERATOR: 'Operador contable',
+  CLIENT: 'Cliente empresarial',
+}
+
 function LoginScreen({
   onLogin,
+  onBack,
   busy,
   error,
   demoAccounts,
+  portalRole,
 }: {
   onLogin: (username: string, password: string) => Promise<void>
+  onBack: () => void
   busy: boolean
   error: string
   demoAccounts: DemoAccountInfo[]
+  portalRole: UserRole | null
 }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -99,10 +112,11 @@ function LoginScreen({
     <main className="login-screen">
       <div className={`login-layout ${demoAccounts.length ? 'with-demo' : ''}`}>
         <section className="login-card">
-          <div className="brand-mark login-mark"><ShieldCheck size={23} /></div>
+          <button className="login-back" type="button" onClick={onBack}>← Volver a BALANCIA</button>
+          <div className="brand-mark login-mark"><Scale size={23} /></div>
           <span className="section-kicker">Plataforma de supervisión contable</span>
-          <h1>Bienvenido a Balancia</h1>
-          <p>Inicia sesión con tu cuenta asignada. Toda acción queda registrada con responsable y sello temporal.</p>
+          <h1>{portalRole ? `Acceso · ${roleLabels[portalRole]}` : 'Bienvenido a Balancia'}</h1>
+          <p>Inicia sesión con tu cuenta asignada. Tus permisos se verifican de forma segura; las acciones quedan registradas con responsable y sello temporal.</p>
           <form className="login-form" onSubmit={(event) => void submit(event)}>
             <label htmlFor="username">Usuario</label>
             <input
@@ -166,8 +180,11 @@ function App() {
   const [demoAccounts, setDemoAccounts] = useState<DemoAccountInfo[]>([])
   const [loginBusy, setLoginBusy] = useState(false)
   const [loginError, setLoginError] = useState('')
+  const [showLogin, setShowLogin] = useState(false)
+  const [selectedPortal, setSelectedPortal] = useState<UserRole | null>(null)
   const [view, setView] = useState<ViewId>('resumen')
   const [search, setSearch] = useState('')
+  const [companyStatusFilter, setCompanyStatusFilter] = useState('Todas')
   const [companies, setCompanies] = useState<Company[]>([])
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
   const [vouchers, setVouchers] = useState<Voucher[]>([])
@@ -179,6 +196,7 @@ function App() {
   const [assistantCompany, setAssistantCompany] = useState('')
   const [assistantPeriod, setAssistantPeriod] = useState('2026-12')
   const [assistantQuestion, setAssistantQuestion] = useState('')
+  const [assistantAskedQuestion, setAssistantAskedQuestion] = useState('')
   const [assistantResult, setAssistantResult] = useState<AssistantResponse | null>(null)
   const [assistantError, setAssistantError] = useState('')
   const [assistantBusy, setAssistantBusy] = useState(false)
@@ -199,6 +217,7 @@ function App() {
       .then((currentUser) => {
         if (!active) return
         setUser(currentUser)
+        setView(currentUser.role === 'OPERATOR' ? 'empresas' : 'resumen')
         setAuthState('signed-in')
       })
       .catch((error: unknown) => {
@@ -261,12 +280,18 @@ function App() {
     return () => { active = false }
   }, [authState, user, refreshKey])
 
+  const companyStatuses = useMemo(
+    () => [...new Set(companies.map((company) => company.status).filter((status): status is string => Boolean(status)))].sort(),
+    [companies],
+  )
+
   const visibleCompanies = useMemo(
-    () =>
-      companies.filter((company) =>
-        `${company.name} ${company.ruc} ${company.regime}`.toLowerCase().includes(search.toLowerCase()),
-      ),
-    [companies, search],
+    () => companies.filter((company) => {
+      const matchesSearch = `${company.name} ${company.ruc} ${company.regime}`.toLowerCase().includes(search.toLowerCase())
+      const matchesStatus = companyStatusFilter === 'Todas' || company.status === companyStatusFilter
+      return matchesSearch && matchesStatus
+    }),
+    [companies, companyStatusFilter, search],
   )
 
   const internalRole = user?.role === 'ADMIN' || user?.role === 'OPERATOR'
@@ -287,7 +312,7 @@ function App() {
       const currentUser = await signIn(username, password)
       setUser(currentUser)
       setAuthState('signed-in')
-      setView('resumen')
+      setView(currentUser.role === 'OPERATOR' ? 'empresas' : 'resumen')
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : 'No se pudo iniciar sesión.')
     } finally {
@@ -307,7 +332,10 @@ function App() {
       setDeclarations([])
       setAssistantResult(null)
       setAssistantError('')
+      setCompanyStatusFilter('Todas')
       setLoginError('')
+      setShowLogin(false)
+      setSelectedPortal(null)
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'No se pudo cerrar la sesión.')
     }
@@ -321,6 +349,7 @@ function App() {
     }
     setAssistantBusy(true)
     setAssistantError('')
+    setAssistantAskedQuestion(assistantQuestion.trim())
     setAssistantResult(null)
     try {
       const result = await askAssistant(assistantCompany, assistantPeriod, assistantQuestion.trim())
@@ -333,16 +362,34 @@ function App() {
   }
 
   if (authState === 'checking') {
-    return <main className="login-screen"><p className="loading-message">Comprobando sesión activa…</p></main>
+    return <main className="login-screen"><div className="session-check"><span className="brand-mark"><Scale size={22} /></span><p className="loading-message">Comprobando sesión activa…</p></div></main>
   }
 
   if (authState === 'anonymous' || !user) {
+    if (!showLogin) {
+      return (
+        <LandingPage
+          error={loginError}
+          onEnterPortal={(role) => {
+            setSelectedPortal(role)
+            setShowLogin(true)
+            setLoginError('')
+          }}
+        />
+      )
+    }
+
     return (
       <LoginScreen
         onLogin={handleLogin}
+        onBack={() => {
+          setShowLogin(false)
+          setSelectedPortal(null)
+        }}
         busy={loginBusy}
         error={loginError}
         demoAccounts={demoAccounts}
+        portalRole={selectedPortal}
       />
     )
   }
@@ -363,8 +410,8 @@ function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark"><ShieldCheck size={21} /></div>
-          <div><strong>Balancia</strong><span>Supervisión contable</span></div>
+          <div className="brand-mark"><Scale size={21} /></div>
+          <div><strong>Balancia</strong><span>{roleLabels[user.role]}</span></div>
         </div>
         <nav className="main-nav" aria-label="Navegación principal">
           {navigation.map((item) => {
@@ -419,7 +466,7 @@ function App() {
             />
           </div>
           <div className="topbar-user">
-            <span className="role-pill">{user.username} · {user.role}</span>
+            <span className="role-pill">{displayName} · {roleLabels[user.role]}</span>
             <button
               type="button"
               className="mobile-logout"
@@ -440,7 +487,13 @@ function App() {
                   ? user.role === 'CLIENT'
                     ? 'Portal empresarial del cliente'
                     : `Panel de supervisión, ${displayName}`
-                  : viewLabels[view]}
+                  : view === 'empresas'
+                    ? user.role === 'ADMIN'
+                      ? 'Empresas del estudio'
+                      : user.role === 'OPERATOR'
+                        ? 'Mis empresas'
+                        : 'Mi empresa'
+                    : viewLabels[view]}
               </h1>
             </div>
             {view === 'empresas' && <span className="period-button">{visibleCompanies.length} empresas</span>}
@@ -484,49 +537,100 @@ function App() {
                 />
               </section>
 
-              <div className="quick-shortcuts">
-                <button type="button" className="shortcut-card" onClick={() => setView('comprobantes')}>
-                  <div>
-                    <strong>Revisar comprobantes y sustentar hallazgos</strong>
-                    <span>{vouchers.length} comprobantes cargados · {unresolvedFindings} por resolver</span>
+              {user.role === 'ADMIN' ? (
+                <>
+                  <DashboardInsights vouchers={vouchers} declarations={declarations} />
+                  <div className="dashboard-lower-grid">
+                    <section className="panel">
+                      <PanelHeader title="Alertas y pendientes" subtitle="Elementos que requieren seguimiento interno" />
+                      <div className="dashboard-alert-list">
+                        {unresolvedFindings > 0 && (
+                          <button type="button" className="dashboard-alert-row" onClick={() => setView('comprobantes')}>
+                            <span className="dashboard-alert-icon amber"><FileCheck2 size={17} /></span>
+                            <span><strong>Observaciones por revisar</strong><small>{unresolvedFindings} pendientes de decisión humana</small></span>
+                            <b className="status pending">{unresolvedFindings}</b>
+                          </button>
+                        )}
+                        {pendingDeclarations > 0 && (
+                          <button type="button" className="dashboard-alert-row" onClick={() => setView('declaraciones')}>
+                            <span className="dashboard-alert-icon blue"><CalendarDays size={17} /></span>
+                            <span><strong>Declaraciones en curso</strong><small>{pendingDeclarations} requieren seguimiento</small></span>
+                            <b className="status pending">{pendingDeclarations}</b>
+                          </button>
+                        )}
+                        {unresolvedFindings === 0 && pendingDeclarations === 0 && (
+                          <div className="dashboard-clear"><ShieldCheck size={19} /><span>No hay pendientes de revisión registrados.</span></div>
+                        )}
+                      </div>
+                    </section>
+                    <section className="panel">
+                      <PanelHeader
+                        title="Empresas recientes"
+                        subtitle="Cartera disponible para el estudio"
+                        action={() => setView('empresas')}
+                      />
+                      <div className="dashboard-company-list">
+                        {companies.slice(0, 4).map((company) => (
+                          <button key={company.ruc} type="button" className="dashboard-company-row" onClick={() => setView('empresas')}>
+                            <span className="company-logo">{company.name.charAt(0)}</span>
+                            <span><strong>{company.name}</strong><small>RUC {company.ruc}</small></span>
+                            <span className={`status ${companyStatusTone(company.status || 'Vinculada')}`}>{company.status || 'Vinculada'}</span>
+                          </button>
+                        ))}
+                        {companies.length === 0 && <div className="empty-state">Todavía no hay empresas registradas.</div>}
+                      </div>
+                    </section>
                   </div>
-                  <ChevronRight size={18} />
-                </button>
-                <button type="button" className="shortcut-card" onClick={() => setView('declaraciones')}>
-                  <div>
-                    <strong>Ciclo de declaraciones con doble control</strong>
-                    <span>{declarations.length} expedientes con versiones inmutables</span>
+                </>
+              ) : (
+                <>
+                  <div className="quick-shortcuts">
+                    <button type="button" className="shortcut-card" onClick={() => setView('comprobantes')}>
+                      <div>
+                        <strong>Revisar comprobantes y sustentar hallazgos</strong>
+                        <span>{vouchers.length} comprobantes cargados · {unresolvedFindings} por resolver</span>
+                      </div>
+                      <ChevronRight size={18} />
+                    </button>
+                    <button type="button" className="shortcut-card" onClick={() => setView('declaraciones')}>
+                      <div>
+                        <strong>Ciclo de declaraciones con doble control</strong>
+                        <span>{declarations.length} expedientes con versiones inmutables</span>
+                      </div>
+                      <ChevronRight size={18} />
+                    </button>
                   </div>
-                  <ChevronRight size={18} />
-                </button>
-                {user.role === 'ADMIN' && (
-                  <button type="button" className="shortcut-card" onClick={() => setView('auditoria')}>
-                    <div>
-                      <strong>Inspeccionar bitácora de trazabilidad</strong>
-                      <span>Eventos de seguridad, importaciones, resoluciones y aprobaciones</span>
-                    </div>
-                    <ChevronRight size={18} />
-                  </button>
-                )}
-              </div>
-
-              <section className="panel">
-                <PanelHeader
-                  title="Empresas bajo supervisión"
-                  subtitle="Aislamiento estricto según rol y asignaciones vigentes"
-                  action={() => setView('empresas')}
-                />
-                <CompanyTable companies={visibleCompanies.slice(0, 6)} />
-              </section>
+                  <section className="panel">
+                    <PanelHeader
+                      title="Empresas bajo supervisión"
+                      subtitle="Aislamiento estricto según rol y asignaciones vigentes"
+                      action={() => setView('empresas')}
+                    />
+                    <CompanyTable companies={visibleCompanies.slice(0, 6)} />
+                  </section>
+                </>
+              )}
             </div>
           )}
 
           {!loadingData && view === 'empresas' && (
             <section className="panel">
               <PanelHeader
-                title="Cartera de empresas autorizadas"
+                title={user.role === 'OPERATOR' ? 'Empresas asignadas a mi cuenta' : 'Cartera de empresas autorizadas'}
                 subtitle={user.role === 'CLIENT' ? 'Empresa vinculada a tu cuenta empresarial' : 'Empresas visibles según tus permisos'}
               />
+              {user.role !== 'CLIENT' && (
+                <div className="company-filters">
+                  <label>
+                    Estado
+                    <select value={companyStatusFilter} onChange={(event) => setCompanyStatusFilter(event.target.value)}>
+                      <option value="Todas">Todos los estados</option>
+                      {companyStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
+                    </select>
+                  </label>
+                  <span>{visibleCompanies.length} resultado{visibleCompanies.length === 1 ? '' : 's'}</span>
+                </div>
+              )}
               <CompanyTable companies={visibleCompanies} />
             </section>
           )}
@@ -567,6 +671,10 @@ function App() {
                 title="Asistente contable explicativo (RN-016)"
                 subtitle="Consulta orientativa con Gemini sobre comprobantes validados; nunca aprueba ni excluye por sí solo"
               />
+              <div className="assistant-chat-intro">
+                <span><Sparkles size={17} /></span>
+                <div><strong>¿Qué necesitas revisar?</strong><p>Consulta sobre una empresa y período. La respuesta es orientativa y requiere revisión del contador.</p></div>
+              </div>
               <div className="prompt-presets">
                 <span>Consultas sugeridas:</span>
                 <button
@@ -592,6 +700,7 @@ function App() {
                       value={assistantCompany}
                       onChange={(event) => {
                         setAssistantCompany(event.target.value)
+                        setAssistantAskedQuestion('')
                         setAssistantResult(null)
                       }}
                       required
@@ -607,6 +716,7 @@ function App() {
                       value={assistantPeriod}
                       onChange={(event) => {
                         setAssistantPeriod(event.target.value)
+                        setAssistantAskedQuestion('')
                         setAssistantResult(null)
                       }}
                       placeholder="AAAA-MM"
@@ -634,13 +744,19 @@ function App() {
                 {assistantError && <p className="form-error" role="alert">{assistantError}</p>}
               </form>
               {assistantResult && (
-                <div className="assistant-answer">
-                  <div className="assistant-answer-heading">
-                    <strong>Recomendación orientativa (requiere criterio del contador)</strong>
-                    <span>Modelo: {assistantResult.model}</span>
+                <div className="assistant-conversation" aria-live="polite">
+                  <div className="assistant-user-message">{assistantAskedQuestion}</div>
+                  <div className="assistant-response-row">
+                    <span className="assistant-bot-mark"><Sparkles size={15} /></span>
+                    <div className="assistant-answer">
+                      <div className="assistant-answer-heading">
+                        <strong>Respuesta orientativa</strong>
+                        <span>Modelo: {assistantResult.model}</span>
+                      </div>
+                      <p>{assistantResult.answer}</p>
+                      <small>{assistantResult.contextNotice} Requiere revisión humana.</small>
+                    </div>
                   </div>
-                  <p>{assistantResult.answer}</p>
-                  <small>{assistantResult.contextNotice}</small>
                 </div>
               )}
             </section>
@@ -724,7 +840,7 @@ function CompanyTable({ companies }: { companies: Company[] }) {
               <td>{company.due || '—'}</td>
               <td>
                 {company.status ? (
-                  <span className={`status ${company.status === 'Al día' ? 'ok' : 'pending'}`}>
+                    <span className={`status ${companyStatusTone(company.status)}`}>
                     {company.status}
                   </span>
                 ) : (
@@ -735,6 +851,110 @@ function CompanyTable({ companies }: { companies: Company[] }) {
           ))}
         </tbody>
       </table>
+    </div>
+  )
+}
+
+function companyStatusTone(status: string): 'ok' | 'pending' {
+  return ['AL DÍA', 'ACTIVA', 'ACTIVO', 'VIGENTE', 'VINCULADA'].includes(status.trim().toUpperCase())
+    ? 'ok'
+    : 'pending'
+}
+
+function DashboardInsights({
+  vouchers,
+  declarations,
+}: {
+  vouchers: Voucher[]
+  declarations: Declaration[]
+}) {
+  const periods = [...new Set([
+    ...vouchers.map((voucher) => voucher.period),
+    ...declarations.map((declaration) => declaration.period),
+  ])].sort().slice(-4)
+  const activity = periods.map((period) => ({
+    period,
+    vouchers: vouchers.filter((voucher) => voucher.period === period).length,
+    declarations: declarations.filter((declaration) => declaration.period === period).length,
+  }))
+  const maximumActivity = Math.max(1, ...activity.flatMap((item) => [item.vouchers, item.declarations]))
+
+  const presented = declarations.filter((declaration) => declaration.status === 'PRESENTADA').length
+  const approved = declarations.filter((declaration) => declaration.status === 'APROBADA').length
+  const inProgress = declarations.filter((declaration) =>
+    ['BORRADOR', 'PENDIENTE_APROBACION', 'OBSERVADA'].includes(declaration.status),
+  ).length
+  const other = declarations.length - presented - approved - inProgress
+  const declarationStates = [
+    { label: 'Presentadas', value: presented, color: '#2f68d8' },
+    { label: 'Aprobadas', value: approved, color: '#75a6ef' },
+    { label: 'En proceso', value: inProgress, color: '#e9ae4b' },
+    { label: 'Otros estados', value: other, color: '#aab4c3' },
+  ]
+  let chartEnd = 0
+  const chartStops = declarationStates
+    .filter((state) => state.value > 0)
+    .map((state) => {
+      const start = chartEnd
+      chartEnd += (state.value / Math.max(declarations.length, 1)) * 100
+      return `${state.color} ${start}% ${chartEnd}%`
+    })
+  const chartBackground = declarations.length > 0
+    ? `conic-gradient(${chartStops.join(', ')})`
+    : '#e9edf3'
+  const completionRate = declarations.length > 0
+    ? Math.round(((presented + approved) / declarations.length) * 100)
+    : 0
+
+  return (
+    <div className="dashboard-insights">
+      <section className="panel">
+        <PanelHeader title="Actividad general" subtitle="Comprobantes y declaraciones por período" />
+        <div className="dashboard-chart-legend">
+          <span><i className="legend-dot voucher-dot" />Comprobantes <b>{vouchers.length}</b></span>
+          <span><i className="legend-dot declaration-dot" />Declaraciones <b>{declarations.length}</b></span>
+        </div>
+        {activity.length > 0 ? (
+          <div className="activity-chart" role="img" aria-label="Actividad agrupada por período">
+            {activity.map((item) => (
+              <div className="activity-period" key={item.period}>
+                <div className="activity-bars">
+                  <span
+                    className="activity-bar voucher-bar"
+                    style={{ height: `${Math.max(item.vouchers > 0 ? 8 : 0, (item.vouchers / maximumActivity) * 112)}px` }}
+                    title={`${item.vouchers} comprobantes`}
+                  />
+                  <span
+                    className="activity-bar declaration-bar"
+                    style={{ height: `${Math.max(item.declarations > 0 ? 8 : 0, (item.declarations / maximumActivity) * 112)}px` }}
+                    title={`${item.declarations} declaraciones`}
+                  />
+                </div>
+                <span className="activity-period-label">{item.period}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state">Aún no hay actividad por período para mostrar.</div>
+        )}
+      </section>
+      <section className="panel">
+        <PanelHeader title="Estado de declaraciones" subtitle={`${declarations.length} registros disponibles`} />
+        <div className="declaration-chart-layout">
+          <div className="declaration-donut" style={{ background: chartBackground }}>
+            <div><strong>{completionRate}%</strong><span>aprobadas o presentadas</span></div>
+          </div>
+          <div className="declaration-legend">
+            {declarationStates.map((state) => (
+              <div key={state.label}>
+                <i style={{ backgroundColor: state.color }} />
+                <span>{state.label}</span>
+                <strong>{state.value}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   )
 }
