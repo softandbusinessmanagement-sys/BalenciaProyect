@@ -12,11 +12,13 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -103,6 +105,18 @@ class GestionContableApplicationTests {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("UP"))
             .andExpect(jsonPath("$.service").value("gestion-contable"));
+    }
+
+    @Test
+    void assistantWithoutApiKeyReturnsServiceUnavailableInsteadOfOpaqueForbidden() throws Exception {
+        MockHttpSession session = login(ADMIN_USERNAME);
+        mockMvc.perform(post("/api/ia/consultas")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"companyRuc\":\"20987654321\",\"period\":\"2026-12\",\"question\":\"Resume pendientes\"}")
+                .session(session)
+                .with(csrf()))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.message", containsString("Gemini no está configurado")));
     }
 
     @Test

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   Activity,
+  AlertTriangle,
   Bell,
   Building2,
   CalendarDays,
@@ -254,6 +255,19 @@ function App() {
   const [assistantError, setAssistantError] = useState('')
   const [assistantBusy, setAssistantBusy] = useState(false)
 
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [readNotifications, setReadNotifications] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('balancia_notificaciones_leidas') || '[]')
+      return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : []
+    } catch {
+      return []
+    }
+  })
+  const [notificationAi, setNotificationAi] = useState<AssistantResponse | null>(null)
+  const [notificationAiError, setNotificationAiError] = useState('')
+  const [notificationAiBusy, setNotificationAiBusy] = useState(false)
+
   useEffect(() => {
     let active = true
     getDemoInfo()
@@ -464,6 +478,57 @@ function App() {
   const displayName = user.username.replace(/[._-]+/g, ' ')
   const loadingData = loadedUser !== user
 
+  const notifications: Array<{ id: string; title: string; detail: string; tone: string; view: ViewId; icon: ReactNode }> = []
+  if (unresolvedFindings > 0) {
+    notifications.push({ id: `findings-${unresolvedFindings}`, title: 'Observaciones por revisar', detail: `${unresolvedFindings} hallazgo(s) sin decisión humana`, tone: 'amber', view: 'comprobantes', icon: <FileCheck2 size={16} /> })
+  }
+  if (pendingDeclarations > 0) {
+    notifications.push({ id: `declarations-${pendingDeclarations}`, title: 'Declaraciones en curso', detail: `${pendingDeclarations} borrador(es), pendientes u observadas`, tone: 'blue', view: 'declaraciones', icon: <CalendarDays size={16} /> })
+  }
+  if (user.role === 'ADMIN' && (summary?.aprobacionesPendientes ?? 0) > 0) {
+    notifications.push({ id: `approvals-${summary?.aprobacionesPendientes}`, title: 'Aprobaciones por decidir', detail: `${summary?.aprobacionesPendientes} versión(es) esperan doble control`, tone: 'violet', view: 'declaraciones', icon: <ShieldCheck size={16} /> })
+  }
+  const vouchersWithErrors = vouchers.filter((voucher) => voucher.validationStatus === 'CON_ERROR').length
+  if (vouchersWithErrors > 0) {
+    notifications.push({ id: `errors-${vouchersWithErrors}`, title: 'Comprobantes con error', detail: `${vouchersWithErrors} registro(s) con errores bloqueantes`, tone: 'red', view: 'comprobantes', icon: <AlertTriangle size={16} /> })
+  }
+  const unreadNotifications = notifications.filter((notice) => !readNotifications.includes(notice.id)).length
+
+  function markNotificationsRead(ids: string[]) {
+    const next = Array.from(new Set([...readNotifications, ...ids]))
+    setReadNotifications(next)
+    try {
+      localStorage.setItem('balancia_notificaciones_leidas', JSON.stringify(next))
+    } catch {
+      // El estado sigue en memoria si el navegador no permite almacenar.
+    }
+  }
+
+  async function explainNotifications() {
+    if (!internalRole) return
+    const company = assistantCompany || companies[0]?.ruc
+    if (!company) {
+      setNotificationAiError('Crea una empresa para consultar al asistente.')
+      return
+    }
+    setNotificationAiBusy(true)
+    setNotificationAiError('')
+    setNotificationAi(null)
+    try {
+      const detail = notifications.map((notice) => `- ${notice.title}: ${notice.detail}`).join('\n') || '- Sin pendientes'
+      const result = await askAssistant(
+        company,
+        assistantPeriod,
+        `Estos son los pendientes internos del estudio en ${assistantPeriod}:\n${detail}\n\nResume qué requiere atención primero y qué evidencia conviene revisar. No determines deducibilidad, validez tributaria ni presentación de declaraciones.`,
+      )
+      setNotificationAi(result)
+    } catch (error) {
+      setNotificationAiError(error instanceof Error ? error.message : 'No se pudo consultar a Gemini.')
+    } finally {
+      setNotificationAiBusy(false)
+    }
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -539,6 +604,67 @@ function App() {
             />
           </div>
           <div className="topbar-user">
+            <button
+              type="button"
+              className="notification-button"
+              aria-label={`Notificaciones${unreadNotifications ? `: ${unreadNotifications} sin leer` : ''}`}
+              aria-expanded={notificationsOpen}
+              onClick={() => setNotificationsOpen((open) => !open)}
+            >
+              <Bell size={19} />
+              {unreadNotifications > 0 && <b className="notification-badge">{unreadNotifications}</b>}
+            </button>
+            {notificationsOpen && (
+              <>
+                <button type="button" className="notification-backdrop" aria-label="Cerrar notificaciones" onClick={() => setNotificationsOpen(false)} />
+                <section className="notification-popover" aria-label="Notificaciones">
+                  <header className="notification-head">
+                    <div><strong>Notificaciones</strong><small>{notifications.length} pendiente(s) del estudio</small></div>
+                    <button type="button" className="notification-mark" onClick={() => markNotificationsRead(notifications.map((notice) => notice.id))}>
+                      Marcar leídas
+                    </button>
+                  </header>
+                  <div className="notification-list">
+                    {notifications.length === 0 && <p className="notification-empty">Sin pendientes por ahora.</p>}
+                    {notifications.map((notice) => (
+                      <button
+                        key={notice.id}
+                        type="button"
+                        className={`notification-item${readNotifications.includes(notice.id) ? ' is-read' : ''}`}
+                        onClick={() => {
+                          setPageError('')
+                          setView(notice.view)
+                          setNotificationsOpen(false)
+                        }}
+                      >
+                        <span className={`notification-icon ${notice.tone}`}>{notice.icon}</span>
+                        <span><strong>{notice.title}</strong><small>{notice.detail}</small></span>
+                        <ChevronRight size={15} />
+                      </button>
+                    ))}
+                  </div>
+                  {internalRole && (
+                    <div className="notification-ai">
+                      <button
+                        type="button"
+                        className="notification-ai-button"
+                        onClick={() => void explainNotifications()}
+                        disabled={notificationAiBusy || companies.length === 0}
+                      >
+                        <Sparkles size={15} /> {notificationAiBusy ? 'Consultando a Gemini…' : 'Explicar pendientes con IA'}
+                      </button>
+                      {notificationAiError && <p className="form-error" role="alert">{notificationAiError}</p>}
+                      {notificationAi && (
+                        <div className="notification-ai-answer">
+                          <p>{notificationAi.answer}</p>
+                          <small>{notificationAi.contextNotice} Requiere revisión humana.</small>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
             <span className="role-pill">{displayName} · {roleLabels[user.role]}</span>
             <button
               type="button"

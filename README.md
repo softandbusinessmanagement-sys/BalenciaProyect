@@ -19,6 +19,8 @@ el alcance funcional previsto.
 > oficial, panel administrativo de empresas/usuarios/asignaciones, portal
 > empresarial aislado para clientes con exportación CSV/Excel, bitácora de
 > auditoría filtrable (*antes → después*) y asistente explicativo con Gemini.
+> La interfaz incluye un centro de notificaciones con los pendientes del
+> estudio y un resumen opcional con Gemini cuando la clave está configurada.
 > Consulta [DEPLOY-DEMO.md](./DEPLOY-DEMO.md) para el despliegue gratuito en
 > **Neon + Render + Vercel** y el guion de presentación en vivo.
 

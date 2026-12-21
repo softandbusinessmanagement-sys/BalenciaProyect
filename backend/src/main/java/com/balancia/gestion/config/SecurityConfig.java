@@ -51,6 +51,9 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf", "/api/auth/demo-info").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                /* El despacho interno de errores debe ser accesible: si no,
+                   cualquier ResponseStatusException se convierte en un 403 opaco. */
+                .requestMatchers("/error").permitAll()
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().denyAll())
             .exceptionHandling(exceptions -> exceptions
