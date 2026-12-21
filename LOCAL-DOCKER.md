@@ -1,4 +1,8 @@
-# Local Docker stack
+# Stack Docker (opcional)
+
+> El flujo recomendado para desarrollar es **sin Docker**: `./dev.sh` desde la
+> raíz del proyecto (ver [README](./README.md)). Este documento describe la
+> variante completa con PostgreSQL persistente, útil para validar migraciones.
 
 This project can run locally as a Docker Compose stack: React/Vite served by
 Nginx, the Spring Boot API, and PostgreSQL. PostgreSQL data is kept in a named

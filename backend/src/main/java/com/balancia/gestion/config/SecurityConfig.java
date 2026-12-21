@@ -31,7 +31,7 @@ public class SecurityConfig {
 
     public SecurityConfig(
         AuditEventRepository auditEventRepository,
-        @Value("${balancia.cors.allowed-origins:http://localhost:5173}") String allowedOriginsRaw
+        @Value("${balancia.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173}") String allowedOriginsRaw
     ) {
         this.auditEventRepository = auditEventRepository;
         List<String> parsed = Arrays.stream(allowedOriginsRaw.split(","))

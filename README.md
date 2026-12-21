@@ -26,20 +26,70 @@ el alcance funcional previsto.
 
 | Componente | Tecnología | Responsabilidad |
 |---|---|---|
-| Interfaz web | React, TypeScript y Vite | Aplicación de usuario, servida por Nginx en el contenedor |
-| API | Java 25, Spring Boot 4, Spring Security y Spring Data JPA | Sesiones, autorización, empresas y flujos contables |
-| Base de datos | PostgreSQL 17 y Flyway | Datos persistentes y migraciones incrementales |
-| Entorno local | Docker Compose | Ejecuta frontend, API y base de datos con un volumen persistente |
+| Interfaz web | React, TypeScript y Vite | Aplicación de usuario; Vite en desarrollo o Nginx en el contenedor |
+| API | Java (JDK 21+), Spring Boot 4, Spring Security y Spring Data JPA | Sesiones, autorización, empresas y flujos contables |
+| Base de datos | PostgreSQL 17 y Flyway (o H2 en memoria para desarrollo) | Datos persistentes y migraciones incrementales |
+| Entorno local | Sin Docker: Maven Wrapper + npm. Docker Compose opcional | API y frontend en dos procesos; PostgreSQL es opcional |
 
-La API y PostgreSQL se comunican por la red privada de Compose. La interfaz se
-sirve en `http://localhost:5173` y enruta las solicitudes `/api` al backend.
-El puerto de PostgreSQL solo se publica en `127.0.0.1` por defecto para que
-DBeaver pueda conectarse desde el mismo equipo.
+En desarrollo sin Docker, la API se sirve en `http://localhost:8080` y Vite en
+`http://localhost:5173`, con proxy de `/api` hacia el backend. Docker Compose
+(interfaz con Nginx, API y PostgreSQL) sigue disponible como opción.
 
-## Inicio rápido con Docker
+## Inicio rápido sin Docker (desarrollo)
 
-Requisitos: Docker Engine o Docker Desktop, Docker Compose v2 y Python 3 para
-generar contraseñas aleatorias.
+Requisitos: JDK 21 o superior (probado con 25), Node.js 24 y npm.
+
+1. Instala las dependencias del frontend (una sola vez):
+
+   ```sh
+   cd frontend
+   npm ci
+   cd ..
+   ```
+
+2. Arranca API y frontend juntos:
+
+   ```sh
+   ./dev.sh
+   ```
+
+   O en dos terminales:
+
+   ```sh
+   cd backend && ./mvnw spring-boot:run   # API en http://localhost:8080
+   cd frontend && npm run dev             # interfaz en http://localhost:5173
+   ```
+
+3. Abre <http://localhost:5173>. Si usas otro host o puerto, agrégalo a
+   `BALANCIA_CORS_ALLOWED_ORIGINS`.
+
+Por defecto la API usa H2 en memoria: los datos se reinician al arrancar, ideal
+para la demo. Para conservar datos sin Docker, conecta cualquier PostgreSQL
+(local, Neon o Supabase) creando un `.env.local`:
+
+```sh
+DATABASE_URL=postgresql://usuario:clave@host:5432/balancia?sslmode=require
+DATABASE_URL_UNPOOLED=postgresql://usuario:clave@host:5432/balancia?sslmode=require
+```
+
+El backend lee `.env.local` automáticamente y aplica las migraciones con Flyway.
+Para crear el primer administrador o activar el modo demo, pasa las variables al
+arrancar:
+
+```sh
+BALANCIA_BOOTSTRAP_ADMIN_USERNAME=admin \
+BALANCIA_BOOTSTRAP_ADMIN_PASSWORD='clave-de-14-o-mas-caracteres' \
+./mvnw spring-boot:run
+```
+
+No subas `.env` ni `.env.local` al repositorio.
+
+### Con Docker (opcional)
+
+El stack completo (frontend con Nginx, API y PostgreSQL persistente) sigue
+disponible, pero no es necesario para desarrollar. Requisitos: Docker Engine o
+Docker Desktop, Docker Compose v2 y Python 3 para generar contraseñas
+aleatorias. Pasos detallados en [LOCAL-DOCKER.md](./LOCAL-DOCKER.md).
 
 1. Copia el ejemplo de configuración y edita el archivo local:
 
@@ -155,7 +205,7 @@ solicitudes a empresas fuera del alcance del usuario responden `404`.
 
 ## Desarrollo y pruebas
 
-Backend (Java 25 y Maven Wrapper):
+Backend (JDK 21+ y Maven Wrapper):
 
 ```sh
 cd backend
@@ -172,7 +222,8 @@ npm run lint
 ```
 
 Las pruebas del backend usan H2 en memoria. Para validar las migraciones y la
-integración real con PostgreSQL, levanta el stack Docker Compose.
+integración real con PostgreSQL puedes usar un PostgreSQL accesible por
+`DATABASE_URL` o el stack Docker Compose opcional.
 
 ## Seguridad, límites e integraciones
 
