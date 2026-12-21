@@ -17,6 +17,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -271,6 +272,27 @@ class AccountingWorkflowIntegrationTests {
 
         mockMvc.perform(get("/api/comprobantes").session(login(CLIENT)))
             .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @Transactional
+    void additionalMechanicalRulesFlagFutureDatesOutOfRangeTaxAndMissingIdentity() throws Exception {
+        MockHttpSession session = login(OPERATOR);
+        String body = "operation_type,period,counterparty_ruc,document_type,series,document_number,issue_date,currency,subtotal,tax,total,origin_id\n"
+            + "COMPRA,2026-12,20123456789,FACTURA,F001,124,2099-01-15,PEN,10.00,20.00,30.00," + UUID.randomUUID() + "\n"
+            + "COMPRA,2026-12,20123456789,FACTURA,F001,0,2026-12-03,PEN,10.00,1.80,11.80," + UUID.randomUUID() + "\n";
+
+        mockMvc.perform(multipart("/api/empresas/{ruc}/importaciones", COMPANY_RUC)
+                .file(csv("reglas.csv", body))
+                .session(session)
+                .with(csrf()))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.inserted").value(2))
+            .andExpect(jsonPath("$.vouchers[0].findings[*].ruleCode", hasItem("ISSUE_DATE_NOT_FUTURE")))
+            .andExpect(jsonPath("$.vouchers[0].findings[*].ruleCode", hasItem("TAX_AMOUNT_BOUNDS")))
+            .andExpect(jsonPath("$.vouchers[0].findings[*].ruleCode", hasItem("ISSUE_DATE_IN_PERIOD")))
+            .andExpect(jsonPath("$.vouchers[1].findings[*].ruleCode", hasItem("DOCUMENT_IDENTITY_COMPLETE")))
+            .andExpect(jsonPath("$.vouchers[1].validationStatus").value("CON_ERROR"));
     }
 
     private MockMultipartFile csv(String name, String body) {

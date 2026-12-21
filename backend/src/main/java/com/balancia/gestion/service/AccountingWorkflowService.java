@@ -651,7 +651,16 @@ public class AccountingWorkflowService {
                 "Control aritmético; requiere revisión profesional ante una observación.", effectiveFrom, true),
             new ValidationRuleVersion("CURRENCY_SUPPORTED", 1,
                 "Moneda identificada", "Comprueba que la moneda declarada sea PEN o USD.",
-                "Control mecánico del formato manual habilitado.", effectiveFrom, true)
+                "Control mecánico del formato manual habilitado.", effectiveFrom, true),
+            new ValidationRuleVersion("DOCUMENT_IDENTITY_COMPLETE", 1,
+                "Identidad del comprobante", "Comprueba que la serie no esté vacía y que el número sea mayor que cero.",
+                "Control mecánico de completitud; no valida el comprobante ante SUNAT.", effectiveFrom, true),
+            new ValidationRuleVersion("ISSUE_DATE_NOT_FUTURE", 1,
+                "Fecha de emisión no futura", "Marca los comprobantes con fecha de emisión posterior a hoy.",
+                "Control mecánico del estudio; requiere revisión profesional.", effectiveFrom, true),
+            new ValidationRuleVersion("TAX_AMOUNT_BOUNDS", 1,
+                "Rango del impuesto", "Comprueba que el impuesto no sea negativo, no supere el total y no exceda el 50% de la base.",
+                "Control de razonabilidad; no determina la tasa tributaria aplicable.", effectiveFrom, true)
         );
         for (ValidationRuleVersion rule : defaults) {
             if (!ruleRepository.existsByRuleCodeAndVersion(rule.getRuleCode(), rule.getVersion())) {
@@ -710,6 +719,37 @@ public class AccountingWorkflowService {
                         findings.add(finding(run, voucher, rule, "ERROR", "currency",
                             voucher.getCurrency(), "PEN o USD",
                             "La moneda no está incluida en el formato de importación habilitado."));
+                    }
+                }
+                case "DOCUMENT_IDENTITY_COMPLETE" -> {
+                    boolean incomplete = voucher.getSeries() == null || voucher.getSeries().isBlank()
+                        || voucher.getDocumentNumber() == null || voucher.getDocumentNumber().isBlank()
+                        || "0".equals(voucher.getDocumentNumber());
+                    if (incomplete) {
+                        findings.add(finding(run, voucher, rule, "ERROR", "series,documentNumber",
+                            (voucher.getSeries() == null ? "" : voucher.getSeries()) + "-"
+                                + (voucher.getDocumentNumber() == null ? "" : voucher.getDocumentNumber()),
+                            "serie no vacía y número mayor que cero",
+                            "El comprobante necesita serie y número para poder identificarse."));
+                    }
+                }
+                case "ISSUE_DATE_NOT_FUTURE" -> {
+                    if (issueDate.isAfter(LocalDate.now())) {
+                        findings.add(finding(run, voucher, rule, "OBSERVATION", "issueDate",
+                            issueDate.toString(), LocalDate.now().toString(),
+                            "La fecha de emisión es posterior a hoy; verifica el comprobante."));
+                    }
+                }
+                case "TAX_AMOUNT_BOUNDS" -> {
+                    BigDecimal tax = voucher.getTaxAmount();
+                    BigDecimal total = voucher.getTotalAmount();
+                    BigDecimal base = voucher.getSubtotal();
+                    boolean outOfRange = tax.signum() < 0 || tax.compareTo(total) > 0
+                        || (base.signum() > 0 && tax.compareTo(base.multiply(new BigDecimal("0.50"))) > 0);
+                    if (outOfRange) {
+                        findings.add(finding(run, voucher, rule, "OBSERVATION", "taxAmount",
+                            tax.toPlainString(), "0 <= tax <= total; tax <= 50% de la base",
+                            "El impuesto está fuera del rango razonable; revisa la tasa aplicada."));
                     }
                 }
                 default -> {
