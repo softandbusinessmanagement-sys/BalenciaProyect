@@ -6,6 +6,7 @@ import com.balancia.gestion.api.AccountingWorkflowDtos.DeclarationResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.DeclarationVersionResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.FilingResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.FindingResponse;
+import com.balancia.gestion.api.AccountingWorkflowDtos.ImportCsvExport;
 import com.balancia.gestion.api.AccountingWorkflowDtos.ImportResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.ImportHistoryResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.ResolutionResponse;
@@ -1064,6 +1065,52 @@ public class AccountingWorkflowService {
         auditRepository.save(new AuditEvent(
             actor, companyRuc, entityType, entityId, operation, beforeValues, afterValues
         ));
+    }
+
+    public ImportCsvExport exportImportBatchCsv(Authentication actor, Long batchId) {
+        ImportBatch batch = importBatchRepository.findById(batchId)
+            .orElseThrow(() -> notFound("No se encontró el lote de importación."));
+        requireCompany(actor, batch.getCompanyRuc());
+        List<AccountingVoucher> vouchers =
+            voucherRepository.findAllByImportBatchIdOrderBySourceLineNumberAsc(batchId);
+
+        StringBuilder csv = new StringBuilder("\uFEFF");
+        csv.append("operation_type,period,counterparty_ruc,document_type,series,document_number,issue_date,currency,subtotal,tax,total,origin_id\n");
+        for (AccountingVoucher voucher : vouchers) {
+            csv.append(voucher.getVoucherType()).append(',')
+                .append(voucher.getPeriod()).append(',')
+                .append(escapeCsv(voucher.getCounterpartyRuc())).append(',')
+                .append(escapeCsv(voucher.getDocumentType())).append(',')
+                .append(escapeCsv(voucher.getSeries())).append(',')
+                .append(escapeCsv(voucher.getDocumentNumber())).append(',')
+                .append(voucher.getIssueDate()).append(',')
+                .append(voucher.getCurrency()).append(',')
+                .append(voucher.getSubtotal().toPlainString()).append(',')
+                .append(voucher.getTaxAmount().toPlainString()).append(',')
+                .append(voucher.getTotalAmount().toPlainString()).append(',')
+                .append(escapeCsv(voucher.getOriginId())).append('\n');
+        }
+
+        recordAudit(
+            actor.getName(),
+            batch.getCompanyRuc(),
+            "IMPORTACION",
+            String.valueOf(batchId),
+            "LOTE_EXPORTADO",
+            null,
+            "archivo=" + batch.getSourceFilename() + ";filas=" + vouchers.size()
+        );
+        return new ImportCsvExport("lote-" + batchId + "-reconstruido.csv", csv.toString());
+    }
+
+    private static String escapeCsv(String value) {
+        if (value == null || value.isEmpty()) {
+            return "";
+        }
+        if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
+            return '"' + value.replace("\"", "\"\"") + '"';
+        }
+        return value;
     }
 
     private void requireCompany(Authentication actor, String companyRuc) {

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Filter, RefreshCw } from 'lucide-react'
+import { ArrowRight, Filter, RefreshCw, X } from 'lucide-react'
 import { getAuditEvents } from '../api'
 import type { AuditEvent, Company } from '../api'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { formatDateTime } from '../lib/format'
 
 type Props = {
   companies: Company[]
@@ -29,7 +31,11 @@ export function AuditView({ companies }: Props) {
   const [operation, setOperation] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
 
-  const queryKey = `${companyRuc}|${entityType}|${actor}|${operation}|${reloadTick}`
+  const debouncedActor = useDebouncedValue(actor)
+  const debouncedOperation = useDebouncedValue(operation)
+  const hasFilters = Boolean(companyRuc || entityType || actor || operation)
+
+  const queryKey = `${companyRuc}|${entityType}|${debouncedActor}|${debouncedOperation}|${reloadTick}`
   const loading = loadedKey !== queryKey
 
   useEffect(() => {
@@ -37,8 +43,8 @@ export function AuditView({ companies }: Props) {
     getAuditEvents({
       empresaRuc: companyRuc || undefined,
       entidad: entityType || undefined,
-      actor: actor || undefined,
-      operacion: operation || undefined,
+      actor: debouncedActor || undefined,
+      operacion: debouncedOperation || undefined,
     })
       .then((loaded) => {
         if (!active) return
@@ -54,7 +60,7 @@ export function AuditView({ companies }: Props) {
     return () => {
       active = false
     }
-  }, [companyRuc, entityType, actor, operation, queryKey])
+  }, [companyRuc, entityType, debouncedActor, debouncedOperation, queryKey])
 
   return (
     <section className="panel">
@@ -106,6 +112,20 @@ export function AuditView({ companies }: Props) {
           value={operation}
           onChange={(e) => setOperation(e.target.value)}
         />
+        {hasFilters && (
+          <button
+            type="button"
+            className="link-action"
+            onClick={() => {
+              setCompanyRuc('')
+              setEntityType('')
+              setActor('')
+              setOperation('')
+            }}
+          >
+            <X size={13} /> Limpiar filtros
+          </button>
+        )}
       </div>
 
       {error && <div className="inline-alert is-error">{error}</div>}
@@ -130,7 +150,7 @@ export function AuditView({ companies }: Props) {
             <tbody>
               {events.map((ev) => (
                 <tr key={ev.id}>
-                  <td className="nowrap-col">{new Date(ev.occurredAt).toLocaleString('es-PE')}</td>
+                  <td className="nowrap-col">{formatDateTime(ev.occurredAt)}</td>
                   <td><strong>{ev.actor}</strong></td>
                   <td>{ev.companyRuc || 'Estudio'}</td>
                   <td>

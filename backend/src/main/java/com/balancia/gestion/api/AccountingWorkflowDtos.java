@@ -16,6 +16,9 @@ public final class AccountingWorkflowDtos {
     private AccountingWorkflowDtos() {
     }
 
+    public record ImportCsvExport(String filename, String csv) {
+    }
+
     public record ImportResponse(
         Long id,
         String companyRuc,

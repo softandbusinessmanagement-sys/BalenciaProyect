@@ -10,6 +10,8 @@ public interface AccountingVoucherRepository extends JpaRepository<AccountingVou
 
     List<AccountingVoucher> findAllByCompanyRucInOrderByCreatedAtDesc(Collection<String> companyRucs);
 
+    List<AccountingVoucher> findAllByImportBatchIdOrderBySourceLineNumberAsc(Long importBatchId);
+
     boolean existsByBusinessIdentity(String businessIdentity);
 
     boolean existsByCompanyRucAndOriginId(String companyRuc, String originId);

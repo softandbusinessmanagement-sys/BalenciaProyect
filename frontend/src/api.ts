@@ -194,6 +194,19 @@ export type AssistantResponse = {
   requiresHumanReview: boolean
 }
 
+export type ServiceRequest = {
+  id: number
+  companyRuc: string
+  subject: string
+  message: string
+  status: string
+  createdBy: string
+  response: string | null
+  respondedBy: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export type AdminUserSummary = {
   id: number
   username: string
@@ -558,6 +571,53 @@ export function getClientPortalSummary(periodo?: string): Promise<ClientPortalSu
 
 export function getClientReportDownloadUrl(periodo?: string): string {
   return apiUrl(`/api/portal/reporte.csv${buildQuery({ periodo })}`)
+}
+
+export function getVoucherReportUrl(params: { empresaRuc?: string; periodo?: string } = {}): string {
+  return apiUrl(`/api/reportes/comprobantes.csv${buildQuery(params)}`)
+}
+
+export function getDeclarationReportUrl(empresaRuc?: string): string {
+  return apiUrl(`/api/reportes/declaraciones.csv${buildQuery({ empresaRuc })}`)
+}
+
+export function getImportBatchCsvUrl(batchId: number): string {
+  return apiUrl(`/api/importaciones/${batchId}/csv`)
+}
+
+export function getHealth(): Promise<{ status: string; service: string }> {
+  return requestJson<{ status: string; service: string }>('/api/health')
+}
+
+export function getServiceRequests(status?: string): Promise<ServiceRequest[]> {
+  return requestJson<ServiceRequest[]>(`/api/solicitudes${buildQuery({ estado: status })}`)
+}
+
+export async function createServiceRequest(input: {
+  companyRuc: string
+  subject: string
+  message: string
+}): Promise<ServiceRequest> {
+  const headers = await csrfHeaders()
+  headers['Content-Type'] = 'application/json'
+  return requestJson<ServiceRequest>('/api/solicitudes', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(input),
+  })
+}
+
+export async function respondServiceRequest(
+  id: number,
+  input: { response: string; status?: string },
+): Promise<ServiceRequest> {
+  const headers = await csrfHeaders()
+  headers['Content-Type'] = 'application/json'
+  return requestJson<ServiceRequest>(`/api/solicitudes/${id}/respuesta`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(input),
+  })
 }
 
 export async function askAssistant(

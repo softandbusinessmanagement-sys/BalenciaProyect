@@ -10,6 +10,7 @@ import {
   updateUserStatusAdmin,
 } from '../api'
 import type { AdminUserSummary, Company, UserRole } from '../api'
+import { matchesQuery } from '../lib/search'
 
 type Props = {
   section: 'empresas' | 'usuarios' | 'clientes' | 'asignaciones'
@@ -39,6 +40,7 @@ export function AdminStudioView({ section, companies, currentUsername, onRefresh
 
   // Assignment selector per operator
   const [pendingAssignRuc, setPendingAssignRuc] = useState<Record<number, string>>({})
+  const [userSearch, setUserSearch] = useState('')
 
   const effectiveClientRuc = clientCompanyRuc || companies[0]?.ruc || ''
   const loading = !loadedInitial
@@ -47,7 +49,10 @@ export function AdminStudioView({ section, companies, currentUsername, onRefresh
     if (section === 'asignaciones') return user.role === 'OPERATOR'
     if (section === 'usuarios') return user.role !== 'CLIENT'
     return false
-  })
+  }).filter((user) => matchesQuery(
+    `${user.username} ${user.role} ${user.assignedCompanies.join(' ')} ${user.clientCompanyRuc ?? ''}`,
+    userSearch,
+  ))
 
   async function loadUsers() {
     try {
@@ -343,7 +348,7 @@ export function AdminStudioView({ section, companies, currentUsername, onRefresh
       )}
 
       {section !== 'empresas' && <section className="panel">
-        <div className="panel-header">
+        <div className="panel-header wrap-header">
           <div>
             <h2>
               {section === 'clientes' ? 'Clientes empresariales' : section === 'asignaciones' ? 'Asignaciones de operadores' : 'Usuarios del estudio'}
@@ -356,6 +361,14 @@ export function AdminStudioView({ section, companies, currentUsername, onRefresh
                   ? 'Los operadores solo acceden a las empresas asignadas aquí.'
                   : 'Administra cuentas del equipo y su estado de acceso.'}
             </p>
+          </div>
+          <div className="filter-bar">
+            <input
+              aria-label="Buscar usuario"
+              placeholder="Buscar usuario o RUC…"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+            />
           </div>
         </div>
 

@@ -5,6 +5,7 @@ import com.balancia.gestion.api.AccountingWorkflowDtos.AuditResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.CreateDeclarationRequest;
 import com.balancia.gestion.api.AccountingWorkflowDtos.DeclarationResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.DeclarationVersionRequest;
+import com.balancia.gestion.api.AccountingWorkflowDtos.ImportCsvExport;
 import com.balancia.gestion.api.AccountingWorkflowDtos.ImportResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.ImportHistoryResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.PresentationRequest;
@@ -14,8 +15,10 @@ import com.balancia.gestion.api.AccountingWorkflowDtos.VoucherResponse;
 import com.balancia.gestion.service.AccountingWorkflowService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @RestController
@@ -59,6 +63,19 @@ public class AccountingWorkflowController {
         Authentication authentication
     ) {
         return workflowService.listImportHistory(authentication, empresaRuc, periodo);
+    }
+
+    @GetMapping(value = "/importaciones/{id}/csv", produces = "text/csv;charset=UTF-8")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR')")
+    public ResponseEntity<byte[]> importBatchCsv(
+        @PathVariable Long id,
+        Authentication authentication
+    ) {
+        ImportCsvExport export = workflowService.exportImportBatchCsv(authentication, id);
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + export.filename() + "\"")
+            .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+            .body(export.csv().getBytes(StandardCharsets.UTF_8));
     }
 
     @GetMapping("/comprobantes")

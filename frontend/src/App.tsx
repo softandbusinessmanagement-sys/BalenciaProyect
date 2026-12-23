@@ -1,27 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import {
-  Activity,
   AlertTriangle,
   Bell,
   Building2,
   CalendarDays,
   ChevronRight,
-  ContactRound,
   FileCheck2,
-  FileDown,
-  Files,
-  LayoutDashboard,
+  FileText,
   LogOut,
   MessageSquareText,
-  ReceiptText,
-  Scale,
   Search,
   ShieldCheck,
-  Settings,
-  ShoppingCart,
   Sparkles,
-  Users,
 } from 'lucide-react'
 import {
   ApiError,
@@ -31,6 +22,7 @@ import {
   getDashboardSummary,
   getDeclarations,
   getDemoInfo,
+  getServiceRequests,
   getVouchers,
   signIn,
   signOut,
@@ -42,191 +34,55 @@ import type {
   DashboardSummary,
   Declaration,
   DemoAccountInfo,
+  ServiceRequest,
   SessionUser,
   UserRole,
   Voucher,
 } from './api'
 import { AdminStudioView } from './components/AdminStudioView'
+import { AssistantView } from './components/AssistantView'
 import { AuditView } from './components/AuditView'
+import { BrandMark } from './components/Brand'
+import { CompanyTable } from './components/CompanyTable'
+import { ConfiguracionView } from './components/ConfiguracionView'
+import { DashboardInsights } from './components/DashboardInsights'
 import { DeclarationsView } from './components/DeclarationsView'
+import { DocumentosView } from './components/DocumentosView'
+import { LoginScreen } from './components/LoginScreen'
+import { Metric } from './components/Metric'
+import { PanelHeader } from './components/PanelHeader'
 import { PortalView } from './components/PortalView'
+import { ReportesView } from './components/ReportesView'
+import { SolicitudesView } from './components/SolicitudesView'
 import { VouchersView } from './components/VouchersView'
+import { useHashView } from './hooks/useHashView'
+import { initials, statusTone } from './lib/format'
+import { currentPeriod } from './lib/periods'
+import { matchesQuery } from './lib/search'
+import {
+  isUnavailableView,
+  navGroups,
+  roleLabels,
+  unavailableViewReason,
+  viewIcons,
+  viewLabels,
+} from './navigation'
+import type { ViewId } from './navigation'
 import './App.css'
 
-type ViewId =
-  | 'resumen'
-  | 'empresas'
-  | 'compras'
-  | 'ventas'
-  | 'comprobantes'
-  | 'declaraciones'
-  | 'calendario'
-  | 'reportes'
-  | 'usuarios'
-  | 'clientes'
-  | 'asignaciones'
-  | 'auditoria'
-  | 'asistente'
-  | 'alertas'
-  | 'documentos'
-  | 'solicitudes'
-  | 'configuracion'
-
-const viewLabels: Record<ViewId, string> = {
-  resumen: 'Resumen',
-  empresas: 'Empresas',
-  compras: 'Compras',
-  ventas: 'Ventas',
-  comprobantes: 'Comprobantes',
-  declaraciones: 'Declaraciones',
-  usuarios: 'Usuarios',
-  clientes: 'Clientes',
-  asignaciones: 'Asignaciones',
-  auditoria: 'Auditoría y trazabilidad',
-  calendario: 'Calendario tributario',
-  reportes: 'Reportes',
-  asistente: 'Asistente IA',
-  alertas: 'Alertas de trabajo',
-  documentos: 'Documentos',
-  solicitudes: 'Solicitudes',
-  configuracion: 'Configuración',
+type SearchItem = {
+  key: string
+  title: string
+  detail: string
+  icon: ReactNode
+  action: () => void
 }
 
-const viewIcons = {
-  resumen: LayoutDashboard,
-  empresas: Building2,
-  compras: ShoppingCart,
-  ventas: ReceiptText,
-  comprobantes: FileCheck2,
-  declaraciones: CalendarDays,
-  usuarios: Users,
-  clientes: ContactRound,
-  asignaciones: ContactRound,
-  auditoria: Activity,
-  calendario: CalendarDays,
-  reportes: FileDown,
-  asistente: Sparkles,
-  alertas: Bell,
-  documentos: Files,
-  solicitudes: MessageSquareText,
-  configuracion: Settings,
+type SearchGroup = {
+  label: string
+  items: SearchItem[]
 }
 
-const unavailableViews = new Set<ViewId>(['documentos', 'solicitudes', 'configuracion'])
-
-function isUnavailableView(view: ViewId, role: UserRole): boolean {
-  return unavailableViews.has(view)
-    || ((view === 'calendario' || view === 'reportes') && role !== 'CLIENT')
-}
-
-function unavailableViewReason(view: ViewId): string {
-  if (view === 'documentos') return 'La gestión y carga de documentos aún no cuenta con una API conectada.'
-  if (view === 'solicitudes') return 'El servidor todavía no ofrece el flujo de solicitudes empresariales.'
-  if (view === 'calendario') return 'El calendario interno requiere fechas de vencimiento verificadas por el servidor.'
-  if (view === 'reportes') return 'Los reportes de estudio todavía no tienen un endpoint habilitado.'
-  return 'La configuración del estudio todavía no se gestiona desde el servidor.'
-}
-
-const roleLabels: Record<UserRole, string> = {
-  ADMIN: 'Administrador',
-  OPERATOR: 'Operador contable',
-  CLIENT: 'Cliente empresarial',
-}
-
-function LoginScreen({
-  onLogin,
-  onBack,
-  busy,
-  error,
-  demoAccounts,
-  portalRole,
-}: {
-  onLogin: (username: string, password: string) => Promise<void>
-  onBack: () => void
-  busy: boolean
-  error: string
-  demoAccounts: DemoAccountInfo[]
-  portalRole: UserRole | null
-}) {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const passwordInputRef = useRef<HTMLInputElement | null>(null)
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    await onLogin(username, password)
-  }
-
-  function pickDemoAccount(targetUsername: string) {
-    setUsername(targetUsername)
-    passwordInputRef.current?.focus()
-  }
-
-  return (
-    <main className="login-screen">
-      <div className={`login-layout ${demoAccounts.length ? 'with-demo' : ''}`}>
-        <section className="login-card">
-          <button className="login-back" type="button" onClick={onBack}>← Volver a BALANCIA</button>
-          <div className="brand-mark login-mark"><Scale size={23} /></div>
-          <span className="section-kicker">Plataforma de supervisión contable</span>
-          <h1>{portalRole ? `Acceso · ${roleLabels[portalRole]}` : 'Bienvenido a Balancia'}</h1>
-          <p>Inicia sesión con tu cuenta asignada. Tus permisos se verifican de forma segura; las acciones quedan registradas con responsable y sello temporal.</p>
-          <form className="login-form" onSubmit={(event) => void submit(event)}>
-            <label htmlFor="username">Usuario</label>
-            <input
-              id="username"
-              autoComplete="username"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              required
-            />
-            <label htmlFor="password">Contraseña</label>
-            <input
-              ref={passwordInputRef}
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
-            {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="primary-button login-submit" type="submit" disabled={busy}>
-              {busy ? 'Verificando acceso…' : 'Iniciar sesión'}
-            </button>
-          </form>
-          <div className="login-note"><ShieldCheck size={15} /> Sesiones protegidas con CSRF, BCrypt y alcance por empresa</div>
-        </section>
-
-        {demoAccounts.length > 0 && (
-          <aside className="demo-picker-card" aria-label="Perfiles de demostración">
-            <span className="badge-tag">Entorno de demostración activo</span>
-            <h2>Perfiles listos para probar</h2>
-            <p>
-              Selecciona un perfil para completar el usuario automáticamente e ingresa la clave de demostración configurada.
-            </p>
-            <div className="demo-account-list">
-              {demoAccounts.map((acc) => (
-                <button
-                  key={acc.username}
-                  type="button"
-                  className={`demo-account-btn ${username === acc.username ? 'is-selected' : ''}`}
-                  onClick={() => pickDemoAccount(acc.username)}
-                >
-                  <div className="demo-account-head">
-                    <strong>{acc.username}</strong>
-                    <span className="badge-tag">{acc.role}</span>
-                  </div>
-                  <span>{acc.description}</span>
-                </button>
-              ))}
-            </div>
-          </aside>
-        )}
-      </div>
-    </main>
-  )
-}
 
 function App() {
   const [authState, setAuthState] = useState<'checking' | 'anonymous' | 'signed-in'>('checking')
@@ -236,24 +92,31 @@ function App() {
   const [loginError, setLoginError] = useState('')
   const [showLogin, setShowLogin] = useState(false)
   const [selectedPortal, setSelectedPortal] = useState<UserRole | null>(null)
-  const [view, setView] = useState<ViewId>('resumen')
+  const navigation = useMemo<ViewId[]>(
+    () => (user?.role === 'CLIENT'
+      ? ['resumen', 'empresas', 'compras', 'ventas', 'declaraciones', 'calendario', 'reportes', 'solicitudes', 'configuracion']
+      : user?.role === 'ADMIN'
+        ? ['resumen', 'empresas', 'comprobantes', 'compras', 'ventas', 'declaraciones', 'usuarios', 'clientes', 'asignaciones', 'auditoria', 'asistente', 'alertas', 'calendario', 'reportes', 'documentos', 'solicitudes', 'configuracion']
+        : ['resumen', 'empresas', 'comprobantes', 'compras', 'ventas', 'declaraciones', 'documentos', 'solicitudes', 'calendario', 'alertas', 'asistente', 'configuracion']),
+    [user?.role],
+  )
+  const [view, setView] = useHashView<ViewId>(
+    navigation,
+    user?.role === 'OPERATOR' ? 'empresas' : 'resumen',
+  )
   const [search, setSearch] = useState('')
+  const [searchFocused, setSearchFocused] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
   const [companyStatusFilter, setCompanyStatusFilter] = useState('Todas')
   const [companies, setCompanies] = useState<Company[]>([])
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
   const [vouchers, setVouchers] = useState<Voucher[]>([])
   const [declarations, setDeclarations] = useState<Declaration[]>([])
+  const [serviceRequests, setServiceRequests] = useState<ServiceRequest[]>([])
   const [loadedUser, setLoadedUser] = useState<SessionUser | null>(null)
   const [pageError, setPageError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
 
-  const [assistantCompany, setAssistantCompany] = useState('')
-  const [assistantPeriod, setAssistantPeriod] = useState('2026-12')
-  const [assistantQuestion, setAssistantQuestion] = useState('')
-  const [assistantAskedQuestion, setAssistantAskedQuestion] = useState('')
-  const [assistantResult, setAssistantResult] = useState<AssistantResponse | null>(null)
-  const [assistantError, setAssistantError] = useState('')
-  const [assistantBusy, setAssistantBusy] = useState(false)
 
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [readNotifications, setReadNotifications] = useState<string[]>(() => {
@@ -267,6 +130,13 @@ function App() {
   const [notificationAi, setNotificationAi] = useState<AssistantResponse | null>(null)
   const [notificationAiError, setNotificationAiError] = useState('')
   const [notificationAiBusy, setNotificationAiBusy] = useState(false)
+  const [compactMode, setCompactMode] = useState(() => {
+    try {
+      return localStorage.getItem('balancia_tablas_compactas') === 'true'
+    } catch {
+      return false
+    }
+  })
 
   useEffect(() => {
     let active = true
@@ -284,7 +154,9 @@ function App() {
       .then((currentUser) => {
         if (!active) return
         setUser(currentUser)
-        setView(currentUser.role === 'OPERATOR' ? 'empresas' : 'resumen')
+        if (!window.location.hash) {
+          setView(currentUser.role === 'OPERATOR' ? 'empresas' : 'resumen')
+        }
         setAuthState('signed-in')
       })
       .catch((error: unknown) => {
@@ -297,17 +169,20 @@ function App() {
         setAuthState('anonymous')
       })
     return () => { active = false }
-  }, [])
+  }, [setView])
 
   useEffect(() => {
     if (authState !== 'signed-in' || !user) return
     let active = true
 
     const loadCoreData = async () => {
-      const companyData = await getCompanies()
+      const [companyData, requestData] = await Promise.all([
+        getCompanies(),
+        getServiceRequests(),
+      ])
       if (!active) return
       setCompanies(companyData)
-      setAssistantCompany((current) => current || companyData[0]?.ruc || '')
+      setServiceRequests(requestData)
 
       if (user.role === 'ADMIN') {
         const [dashboard, voucherData, declarationData] = await Promise.all([
@@ -347,6 +222,27 @@ function App() {
     return () => { active = false }
   }, [authState, user, refreshKey])
 
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchInputRef.current?.focus()
+        searchInputRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', handleShortcut)
+    return () => window.removeEventListener('keydown', handleShortcut)
+  }, [])
+
+  useEffect(() => {
+    if (!notificationsOpen) return
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotificationsOpen(false)
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [notificationsOpen])
+
   const companyStatuses = useMemo(
     () => [...new Set(companies.map((company) => company.status).filter((status): status is string => Boolean(status)))].sort(),
     [companies],
@@ -354,7 +250,10 @@ function App() {
 
   const visibleCompanies = useMemo(
     () => companies.filter((company) => {
-      const matchesSearch = `${company.name} ${company.ruc} ${company.regime}`.toLowerCase().includes(search.toLowerCase())
+      const matchesSearch = matchesQuery(
+        `${company.name} ${company.ruc} ${company.regime} ${company.status ?? ''} ${company.operator ?? ''}`,
+        search,
+      )
       const matchesStatus = companyStatusFilter === 'Todas' || company.status === companyStatusFilter
       return matchesSearch && matchesStatus
     }),
@@ -362,11 +261,79 @@ function App() {
   )
 
   const internalRole = user?.role === 'ADMIN' || user?.role === 'OPERATOR'
-  const navigation: ViewId[] = user?.role === 'CLIENT'
-    ? ['resumen', 'empresas', 'compras', 'ventas', 'declaraciones', 'calendario', 'reportes', 'documentos', 'solicitudes']
-    : user?.role === 'ADMIN'
-      ? ['resumen', 'empresas', 'usuarios', 'clientes', 'asignaciones', 'compras', 'ventas', 'declaraciones', 'calendario', 'reportes', 'asistente', 'alertas', 'auditoria', 'documentos', 'configuracion']
-      : ['resumen', 'empresas', 'compras', 'ventas', 'documentos', 'declaraciones', 'calendario', 'alertas', 'asistente']
+
+  const companyNamesByRuc = useMemo(
+    () => new Map(companies.map((company) => [company.ruc, company.name])),
+    [companies],
+  )
+
+  const globalSearchGroups = useMemo<SearchGroup[] | null>(() => {
+    const query = search.trim()
+    if (query.length < 2) return null
+    const groups: SearchGroup[] = []
+
+    const viewMatches = navigation
+      .filter((id) => matchesQuery(viewLabels[id], query))
+      .slice(0, 4)
+      .map((id) => {
+        const Icon = viewIcons[id]
+        return {
+          key: `view-${id}`,
+          title: viewLabels[id],
+          detail: 'Ir al módulo',
+          icon: <Icon size={16} />,
+          action: () => {
+            setSearch('')
+            setView(id)
+          },
+        }
+      })
+    if (viewMatches.length) groups.push({ label: 'Módulos', items: viewMatches })
+
+    const companyMatches = companies
+      .filter((company) => matchesQuery(`${company.name} ${company.ruc} ${company.regime} ${company.status ?? ''}`, query))
+      .slice(0, 5)
+      .map((company) => ({
+        key: `company-${company.ruc}`,
+        title: company.name,
+        detail: `RUC ${company.ruc} · ${company.regime}`,
+        icon: <Building2 size={16} />,
+        action: () => setView('empresas'),
+      }))
+    if (companyMatches.length) groups.push({ label: 'Empresas', items: companyMatches })
+
+    const voucherMatches = vouchers
+      .filter((voucher) => matchesQuery(
+        `${voucher.voucherType} ${voucher.documentType} ${voucher.series}-${voucher.documentNumber} ${voucher.counterpartyRuc} ${companyNamesByRuc.get(voucher.companyRuc) ?? ''} ${voucher.period} ${voucher.validationStatus}`,
+        query,
+      ))
+      .slice(0, 5)
+      .map((voucher) => ({
+        key: `voucher-${voucher.id}`,
+        title: `${voucher.documentType} ${voucher.series}-${voucher.documentNumber}`,
+        detail: `${companyNamesByRuc.get(voucher.companyRuc) ?? voucher.companyRuc} · ${voucher.period} · ${voucher.voucherType}`,
+        icon: <FileCheck2 size={16} />,
+        action: () => setView('comprobantes'),
+      }))
+    if (voucherMatches.length) groups.push({ label: 'Comprobantes', items: voucherMatches })
+
+    const declarationMatches = declarations
+      .filter((declaration) => matchesQuery(
+        `${declaration.declarationType} ${declaration.period} ${declaration.status} ${declaration.preparedBy} ${companyNamesByRuc.get(declaration.companyRuc) ?? ''} ${declaration.id}`,
+        query,
+      ))
+      .slice(0, 5)
+      .map((declaration) => ({
+        key: `declaration-${declaration.id}`,
+        title: `${companyNamesByRuc.get(declaration.companyRuc) ?? declaration.companyRuc} · #${declaration.id}`,
+        detail: `${declaration.declarationType} · ${declaration.period} · ${declaration.status}`,
+        icon: <FileText size={16} />,
+        action: () => setView('declaraciones'),
+      }))
+    if (declarationMatches.length) groups.push({ label: 'Declaraciones', items: declarationMatches })
+
+    return groups
+  }, [companies, companyNamesByRuc, declarations, navigation, search, setView, vouchers])
 
   function triggerRefresh() {
     setRefreshKey((k) => k + 1)
@@ -384,7 +351,9 @@ function App() {
       }
       setUser(currentUser)
       setAuthState('signed-in')
-      setView(currentUser.role === 'OPERATOR' ? 'empresas' : 'resumen')
+      if (!window.location.hash) {
+        setView(currentUser.role === 'OPERATOR' ? 'empresas' : 'resumen')
+      }
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : 'No se pudo iniciar sesión.')
     } finally {
@@ -402,8 +371,7 @@ function App() {
       setSummary(null)
       setVouchers([])
       setDeclarations([])
-      setAssistantResult(null)
-      setAssistantError('')
+      setServiceRequests([])
       setCompanyStatusFilter('Todas')
       setLoginError('')
       setShowLogin(false)
@@ -413,28 +381,9 @@ function App() {
     }
   }
 
-  async function handleAskAssistant(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!assistantCompany || !assistantQuestion.trim()) {
-      setAssistantError('Selecciona una empresa y escribe una consulta.')
-      return
-    }
-    setAssistantBusy(true)
-    setAssistantError('')
-    setAssistantAskedQuestion(assistantQuestion.trim())
-    setAssistantResult(null)
-    try {
-      const result = await askAssistant(assistantCompany, assistantPeriod, assistantQuestion.trim())
-      setAssistantResult(result)
-    } catch (error) {
-      setAssistantError(error instanceof Error ? error.message : 'No se pudo consultar a Gemini.')
-    } finally {
-      setAssistantBusy(false)
-    }
-  }
 
   if (authState === 'checking') {
-    return <main className="login-screen"><div className="session-check"><span className="brand-mark"><Scale size={22} /></span><p className="loading-message">Comprobando sesión activa…</p></div></main>
+    return <main className="login-screen"><div className="session-check"><span className="brand-mark"><BrandMark size={22} /></span><p className="loading-message">Comprobando sesión activa…</p></div></main>
   }
 
   if (authState === 'anonymous' || !user) {
@@ -477,8 +426,14 @@ function App() {
     ?? vouchers.reduce((count, voucher) => count + voucher.findings.length, 0)
   const displayName = user.username.replace(/[._-]+/g, ' ')
   const loadingData = loadedUser !== user
+  const openRequests = serviceRequests.filter((request) =>
+    request.status === 'ABIERTA' || request.status === 'EN_REVISION',
+  ).length
 
   const notifications: Array<{ id: string; title: string; detail: string; tone: string; view: ViewId; icon: ReactNode }> = []
+  if (openRequests > 0) {
+    notifications.push({ id: `requests-${openRequests}`, title: 'Solicitudes pendientes', detail: `${openRequests} consulta(s) esperan respuesta del estudio`, tone: 'blue', view: 'solicitudes', icon: <MessageSquareText size={16} /> })
+  }
   if (unresolvedFindings > 0) {
     notifications.push({ id: `findings-${unresolvedFindings}`, title: 'Observaciones por revisar', detail: `${unresolvedFindings} hallazgo(s) sin decisión humana`, tone: 'amber', view: 'comprobantes', icon: <FileCheck2 size={16} /> })
   }
@@ -504,9 +459,28 @@ function App() {
     }
   }
 
+  function resetReadNotifications() {
+    setReadNotifications([])
+    try {
+      localStorage.removeItem('balancia_notificaciones_leidas')
+    } catch {
+      // Sin almacenamiento, el estado en memoria ya se reinició.
+    }
+  }
+
+  function toggleCompactMode(value: boolean) {
+    setCompactMode(value)
+    try {
+      localStorage.setItem('balancia_tablas_compactas', String(value))
+    } catch {
+      // La preferencia aplica solo a esta sesión si no hay almacenamiento.
+    }
+  }
+
   async function explainNotifications() {
     if (!internalRole) return
-    const company = assistantCompany || companies[0]?.ruc
+    const company = companies[0]?.ruc
+    const period = currentPeriod()
     if (!company) {
       setNotificationAiError('Crea una empresa para consultar al asistente.')
       return
@@ -518,8 +492,8 @@ function App() {
       const detail = notifications.map((notice) => `- ${notice.title}: ${notice.detail}`).join('\n') || '- Sin pendientes'
       const result = await askAssistant(
         company,
-        assistantPeriod,
-        `Estos son los pendientes internos del estudio en ${assistantPeriod}:\n${detail}\n\nResume qué requiere atención primero y qué evidencia conviene revisar. No determines deducibilidad, validez tributaria ni presentación de declaraciones.`,
+        period,
+        `Estos son los pendientes internos del estudio en ${period}:\n${detail}\n\nResume qué requiere atención primero y qué evidencia conviene revisar. No determines deducibilidad, validez tributaria ni presentación de declaraciones.`,
       )
       setNotificationAi(result)
     } catch (error) {
@@ -530,54 +504,63 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${compactMode ? ' is-compact' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark"><Scale size={21} /></div>
+          <div className="brand-mark"><BrandMark size={21} /></div>
           <div><strong>Balancia</strong><span>{roleLabels[user.role]}</span></div>
         </div>
         <nav className="main-nav" aria-label="Navegación principal">
-          {navigation.map((item) => {
-            const Icon = viewIcons[item]
-            if (isUnavailableView(item, user.role)) {
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  className="nav-unavailable"
-                  disabled
-                  title={unavailableViewReason(item)}
-                  aria-label={`${viewLabels[item]}, próximamente`}
-                >
-                  <Icon size={18} />
-                  <span>{viewLabels[item]}<small>Próximamente</small></span>
-                </button>
-              )
-            }
+          {navGroups.map((group) => {
+            const items = navigation.filter((item) => group.views.includes(item))
+            if (items.length === 0) return null
             return (
-              <a
-                key={item}
-                href={`#${item}`}
-                className={view === item ? 'active' : ''}
-                aria-current={view === item ? 'page' : undefined}
-                onClick={(event) => {
-                  event.preventDefault()
-                  setPageError('')
-                  setView(item)
-                }}
-              >
-                <Icon size={18} />
-                <span>{viewLabels[item]}</span>
-                {item === 'declaraciones' && user.role === 'ADMIN' && (summary?.aprobacionesPendientes ?? 0) > 0 && (
-                  <b className="nav-count">{summary?.aprobacionesPendientes}</b>
-                )}
-              </a>
+              <div className="nav-group" key={group.label}>
+                <span className="nav-group-label">{group.label}</span>
+                {items.map((item) => {
+                  const Icon = viewIcons[item]
+                  if (isUnavailableView(item, user.role)) {
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        className="nav-unavailable"
+                        disabled
+                        title={unavailableViewReason(item)}
+                        aria-label={`${viewLabels[item]}, próximamente`}
+                      >
+                        <Icon size={18} />
+                        <span>{viewLabels[item]}<small>Próximamente</small></span>
+                      </button>
+                    )
+                  }
+                  return (
+                    <a
+                      key={item}
+                      href={`#${item}`}
+                      className={view === item ? 'active' : ''}
+                      aria-current={view === item ? 'page' : undefined}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        setPageError('')
+                        setView(item)
+                      }}
+                    >
+                      <Icon size={18} />
+                      <span>{viewLabels[item]}</span>
+                      {item === 'declaraciones' && user.role === 'ADMIN' && (summary?.aprobacionesPendientes ?? 0) > 0 && (
+                        <b className="nav-count">{summary?.aprobacionesPendientes}</b>
+                      )}
+                    </a>
+                  )
+                })}
+              </div>
             )
           })}
         </nav>
         <div className="sidebar-bottom">
           <div className="user-card">
-            <div className="avatar">{user.username.slice(0, 2).toUpperCase()}</div>
+            <div className="avatar">{initials(displayName)}</div>
             <div><strong>{displayName}</strong><span>{user.role}</span></div>
             <button
               type="button"
@@ -594,14 +577,58 @@ function App() {
 
       <main>
         <header className="topbar">
-          <div className="search-box">
-            <Search size={18} />
-            <input
-              aria-label="Buscar empresa o RUC"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar empresa, RUC o régimen…"
-            />
+          <div
+            className="search-wrap"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSearchFocused(false)
+            }}
+          >
+            <div className="search-box">
+              <Search size={18} />
+              <input
+                ref={searchInputRef}
+                aria-label="Buscar empresa, comprobante, declaración o módulo"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onFocus={() => setSearchFocused(true)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setSearch('')
+                    setSearchFocused(false)
+                    event.currentTarget.blur()
+                  }
+                }}
+                placeholder="Buscar empresa, comprobante, declaración…"
+              />
+              <kbd>Ctrl K</kbd>
+            </div>
+            {searchFocused && globalSearchGroups && (
+              <div className="search-results" aria-label="Resultados de búsqueda">
+                {globalSearchGroups.length === 0 && (
+                  <p className="search-empty">Sin resultados para «{search.trim()}».</p>
+                )}
+                {globalSearchGroups.map((group) => (
+                  <div className="search-group" key={group.label}>
+                    <span className="search-group-label">{group.label}</span>
+                    {group.items.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className="search-result"
+                        onClick={() => {
+                          item.action()
+                          setSearchFocused(false)
+                        }}
+                      >
+                        <span className="search-result-icon">{item.icon}</span>
+                        <span className="search-result-copy"><strong>{item.title}</strong><small>{item.detail}</small></span>
+                        <ChevronRight size={14} />
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
           <div className="topbar-user">
             <button
@@ -773,7 +800,7 @@ function App() {
                           <button key={company.ruc} type="button" className="dashboard-company-row" onClick={() => setView('empresas')}>
                             <span className="company-logo">{company.name.charAt(0)}</span>
                             <span><strong>{company.name}</strong><small>RUC {company.ruc}</small></span>
-                            <span className={`status ${companyStatusTone(company.status || 'Vinculada')}`}>{company.status || 'Vinculada'}</span>
+                            <span className={`status ${statusTone(company.status || 'Vinculada')}`}>{company.status || 'Vinculada'}</span>
                           </button>
                         ))}
                         {companies.length === 0 && <div className="empty-state">Todavía no hay empresas registradas.</div>}
@@ -854,6 +881,7 @@ function App() {
               vouchers={vouchers}
               userRole={user.role}
               voucherTypeFilter={view === 'compras' ? 'COMPRA' : view === 'ventas' ? 'VENTA' : undefined}
+              globalQuery={search}
               onRefresh={triggerRefresh}
             />
           )}
@@ -869,7 +897,35 @@ function App() {
               companies={companies}
               declarations={declarations}
               user={user}
+              globalQuery={search}
               onRefresh={triggerRefresh}
+            />
+          )}
+
+          {!loadingData && view === 'reportes' && internalRole && (
+            <ReportesView companies={companies} vouchers={vouchers} declarations={declarations} />
+          )}
+
+          {!loadingData && view === 'documentos' && internalRole && (
+            <DocumentosView companies={companies} />
+          )}
+
+          {!loadingData && view === 'solicitudes' && (
+            <SolicitudesView companies={companies} user={user} />
+          )}
+
+          {!loadingData && view === 'configuracion' && (
+            <ConfiguracionView
+              user={user}
+              companies={companies}
+              navigation={navigation}
+              compactMode={compactMode}
+              onToggleCompact={toggleCompactMode}
+              onNavigate={(next) => {
+                setPageError('')
+                setView(next)
+              }}
+              onResetNotifications={resetReadNotifications}
             />
           )}
 
@@ -887,101 +943,9 @@ function App() {
           )}
 
           {!loadingData && view === 'asistente' && internalRole && (
-            <section className="panel assistant-panel">
-              <PanelHeader
-                title="Asistente contable explicativo (RN-016)"
-                subtitle="Consulta orientativa con Gemini sobre comprobantes validados; nunca aprueba ni excluye por sí solo"
-              />
-              <div className="assistant-chat-intro">
-                <span><Sparkles size={17} /></span>
-                <div><strong>¿Qué necesitas revisar?</strong><p>Consulta sobre una empresa y período. La respuesta es orientativa y requiere revisión del contador.</p></div>
-              </div>
-              <div className="prompt-presets">
-                <span>Consultas sugeridas:</span>
-                <button
-                  type="button"
-                  className="preset-chip"
-                  onClick={() => setAssistantQuestion('Resume las observaciones y errores detectados en este período y qué sustento debería revisar el contador.')}
-                >
-                  Explicar observaciones del período
-                </button>
-                <button
-                  type="button"
-                  className="preset-chip"
-                  onClick={() => setAssistantQuestion('¿Qué comprobantes presentan diferencia aritmética o emisión fuera del período y cuál es su impacto operativo?')}
-                >
-                  Revisar discrepancias de importes y fechas
-                </button>
-              </div>
-              <form className="assistant-form" onSubmit={(event) => void handleAskAssistant(event)}>
-                <div className="assistant-fields">
-                  <label>
-                    Empresa autorizada
-                    <select
-                      value={assistantCompany}
-                      onChange={(event) => {
-                        setAssistantCompany(event.target.value)
-                        setAssistantAskedQuestion('')
-                        setAssistantResult(null)
-                      }}
-                      required
-                    >
-                      {companies.map((company) => (
-                        <option key={company.ruc} value={company.ruc}>{company.name} ({company.ruc})</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Período (opcional)
-                    <input
-                      value={assistantPeriod}
-                      onChange={(event) => {
-                        setAssistantPeriod(event.target.value)
-                        setAssistantAskedQuestion('')
-                        setAssistantResult(null)
-                      }}
-                      placeholder="AAAA-MM"
-                      pattern="[0-9]{4}-(0[1-9]|1[0-2])"
-                    />
-                  </label>
-                </div>
-                <label>
-                  Pregunta para revisión contable
-                  <textarea
-                    value={assistantQuestion}
-                    onChange={(event) => setAssistantQuestion(event.target.value)}
-                    maxLength={1200}
-                    rows={4}
-                    placeholder="Por ejemplo: explica las observaciones registradas para este período y qué evidencia conviene solicitar."
-                    required
-                  />
-                </label>
-                <p className="assistant-privacy">
-                  Privacidad y control: se envían únicamente tu consulta y hasta 10 comprobantes resumidos de la empresa seleccionada (`store: false`). No se envían archivos originales ni credenciales.
-                </p>
-                <button className="primary-button" type="submit" disabled={assistantBusy || !companies.length}>
-                  <Sparkles size={16} /> {assistantBusy ? 'Consultando a Gemini…' : 'Consultar asistente IA'}
-                </button>
-                {assistantError && <p className="form-error" role="alert">{assistantError}</p>}
-              </form>
-              {assistantResult && (
-                <div className="assistant-conversation" aria-live="polite">
-                  <div className="assistant-user-message">{assistantAskedQuestion}</div>
-                  <div className="assistant-response-row">
-                    <span className="assistant-bot-mark"><Sparkles size={15} /></span>
-                    <div className="assistant-answer">
-                      <div className="assistant-answer-heading">
-                        <strong>Respuesta orientativa</strong>
-                        <span>Modelo: {assistantResult.model}</span>
-                      </div>
-                      <p>{assistantResult.answer}</p>
-                      <small>{assistantResult.contextNotice} Requiere revisión humana.</small>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </section>
+            <AssistantView companies={companies} />
           )}
+
 
           {!loadingData && view === 'alertas' && internalRole && (
             <section className="panel">
@@ -1011,7 +975,14 @@ function App() {
                     <b className="status pending">{summary?.aprobacionesPendientes}</b>
                   </button>
                 )}
-                {unresolvedFindings === 0 && pendingDeclarations === 0 && !(user.role === 'ADMIN' && (summary?.aprobacionesPendientes ?? 0) > 0) && (
+                {openRequests > 0 && (
+                  <button type="button" className="dashboard-alert-row" onClick={() => setView('solicitudes')}>
+                    <span className="dashboard-alert-icon blue"><MessageSquareText size={17} /></span>
+                    <span><strong>Solicitudes pendientes</strong><small>Consultas de empresas esperando respuesta</small></span>
+                    <b className="status pending">{openRequests}</b>
+                  </button>
+                )}
+                {unresolvedFindings === 0 && pendingDeclarations === 0 && openRequests === 0 && !(user.role === 'ADMIN' && (summary?.aprobacionesPendientes ?? 0) > 0) && (
                   <div className="dashboard-clear"><ShieldCheck size={19} /><span>No hay pendientes de seguimiento registrados.</span></div>
                 )}
               </div>
@@ -1019,198 +990,6 @@ function App() {
           )}
         </div>
       </main>
-    </div>
-  )
-}
-
-function Metric({
-  icon,
-  color,
-  label,
-  value,
-  note,
-}: {
-  icon: ReactNode
-  color: string
-  label: string
-  value: number
-  note: string
-}) {
-  return (
-    <article>
-      <div className={`metric-icon ${color}`}>{icon}</div>
-      <div><span>{label}</span><strong className="num-col">{value}</strong><small>{note}</small></div>
-    </article>
-  )
-}
-
-function PanelHeader({
-  title,
-  subtitle,
-  action,
-}: {
-  title: string
-  subtitle: string
-  action?: () => void
-}) {
-  return (
-    <div className="panel-header">
-      <div><h2>{title}</h2><p>{subtitle}</p></div>
-      {action && (
-        <button className="secondary-button" type="button" onClick={action}>
-          Ver cartera completa <ChevronRight size={16} />
-        </button>
-      )}
-    </div>
-  )
-}
-
-function CompanyTable({ companies }: { companies: Company[] }) {
-  if (!companies.length) return <div className="empty-state">No hay empresas asignadas para este filtro.</div>
-  return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Empresa y RUC</th>
-            <th>Régimen</th>
-            <th>Operador asignado</th>
-            <th>Cronograma</th>
-            <th>Estado</th>
-          </tr>
-        </thead>
-        <tbody>
-          {companies.map((company) => (
-            <tr key={company.ruc}>
-              <td>
-                <div className="company">
-                  <div className="company-logo">{company.name.charAt(0)}</div>
-                  <div>
-                    <strong>{company.name}</strong>
-                    <span className="mono-text">RUC {company.ruc}</span>
-                  </div>
-                </div>
-              </td>
-              <td>{company.regime}</td>
-              <td>{company.operator || ' Acceso restringido '}</td>
-              <td>{company.due || '—'}</td>
-              <td>
-                {company.status ? (
-                    <span className={`status ${companyStatusTone(company.status)}`}>
-                    {company.status}
-                  </span>
-                ) : (
-                  <span className="status ok">Vinculada</span>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-function companyStatusTone(status: string): 'ok' | 'pending' {
-  return ['AL DÍA', 'ACTIVA', 'ACTIVO', 'VIGENTE', 'VINCULADA'].includes(status.trim().toUpperCase())
-    ? 'ok'
-    : 'pending'
-}
-
-function DashboardInsights({
-  vouchers,
-  declarations,
-}: {
-  vouchers: Voucher[]
-  declarations: Declaration[]
-}) {
-  const periods = [...new Set([
-    ...vouchers.map((voucher) => voucher.period),
-    ...declarations.map((declaration) => declaration.period),
-  ])].sort().slice(-4)
-  const activity = periods.map((period) => ({
-    period,
-    vouchers: vouchers.filter((voucher) => voucher.period === period).length,
-    declarations: declarations.filter((declaration) => declaration.period === period).length,
-  }))
-  const maximumActivity = Math.max(1, ...activity.flatMap((item) => [item.vouchers, item.declarations]))
-
-  const presented = declarations.filter((declaration) => declaration.status === 'PRESENTADA').length
-  const approved = declarations.filter((declaration) => declaration.status === 'APROBADA').length
-  const inProgress = declarations.filter((declaration) =>
-    ['BORRADOR', 'PENDIENTE_APROBACION', 'OBSERVADA'].includes(declaration.status),
-  ).length
-  const other = declarations.length - presented - approved - inProgress
-  const declarationStates = [
-    { label: 'Presentadas', value: presented, color: '#2f68d8' },
-    { label: 'Aprobadas', value: approved, color: '#75a6ef' },
-    { label: 'En proceso', value: inProgress, color: '#e9ae4b' },
-    { label: 'Otros estados', value: other, color: '#aab4c3' },
-  ]
-  let chartEnd = 0
-  const chartStops = declarationStates
-    .filter((state) => state.value > 0)
-    .map((state) => {
-      const start = chartEnd
-      chartEnd += (state.value / Math.max(declarations.length, 1)) * 100
-      return `${state.color} ${start}% ${chartEnd}%`
-    })
-  const chartBackground = declarations.length > 0
-    ? `conic-gradient(${chartStops.join(', ')})`
-    : '#e9edf3'
-  const completionRate = declarations.length > 0
-    ? Math.round(((presented + approved) / declarations.length) * 100)
-    : 0
-
-  return (
-    <div className="dashboard-insights">
-      <section className="panel">
-        <PanelHeader title="Actividad general" subtitle="Comprobantes y declaraciones por período" />
-        <div className="dashboard-chart-legend">
-          <span><i className="legend-dot voucher-dot" />Comprobantes <b>{vouchers.length}</b></span>
-          <span><i className="legend-dot declaration-dot" />Declaraciones <b>{declarations.length}</b></span>
-        </div>
-        {activity.length > 0 ? (
-          <div className="activity-chart" role="img" aria-label="Actividad agrupada por período">
-            {activity.map((item) => (
-              <div className="activity-period" key={item.period}>
-                <div className="activity-bars">
-                  <span
-                    className="activity-bar voucher-bar"
-                    style={{ height: `${Math.max(item.vouchers > 0 ? 8 : 0, (item.vouchers / maximumActivity) * 112)}px` }}
-                    title={`${item.vouchers} comprobantes`}
-                  />
-                  <span
-                    className="activity-bar declaration-bar"
-                    style={{ height: `${Math.max(item.declarations > 0 ? 8 : 0, (item.declarations / maximumActivity) * 112)}px` }}
-                    title={`${item.declarations} declaraciones`}
-                  />
-                </div>
-                <span className="activity-period-label">{item.period}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="empty-state">Aún no hay actividad por período para mostrar.</div>
-        )}
-      </section>
-      <section className="panel">
-        <PanelHeader title="Estado de declaraciones" subtitle={`${declarations.length} registros disponibles`} />
-        <div className="declaration-chart-layout">
-          <div className="declaration-donut" style={{ background: chartBackground }}>
-            <div><strong>{completionRate}%</strong><span>aprobadas o presentadas</span></div>
-          </div>
-          <div className="declaration-legend">
-            {declarationStates.map((state) => (
-              <div key={state.label}>
-                <i style={{ backgroundColor: state.color }} />
-                <span>{state.label}</span>
-                <strong>{state.value}</strong>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
     </div>
   )
 }

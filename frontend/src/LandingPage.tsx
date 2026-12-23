@@ -7,12 +7,12 @@ import {
   FileCheck2,
   FileSpreadsheet,
   LockKeyhole,
-  Scale,
   ShieldCheck,
   Sparkles,
   UsersRound,
 } from 'lucide-react'
 import type { UserRole } from './api'
+import { BrandMark } from './components/Brand'
 import './LandingPage.css'
 
 const spaces: Array<{
@@ -52,7 +52,7 @@ const spaces: Array<{
 function Brand({ inverse = false }: { inverse?: boolean }) {
   return (
     <span className={`brand-lockup${inverse ? ' brand-lockup-inverse' : ''}`}>
-      <span className="brand-symbol"><Scale size={23} strokeWidth={2.2} /></span>
+      <span className="brand-symbol"><BrandMark size={23} /></span>
       <span className="brand-name">balancia<span>.</span></span>
     </span>
   )
@@ -205,7 +205,7 @@ export default function LandingPage({
         </section>
 
         <section className="approach-section" id="nosotros">
-          <div className="approach-mark"><Scale size={26} /></div>
+          <div className="approach-mark"><BrandMark size={26} /></div>
           <div><span className="section-eyebrow">LA TECNOLOGÍA ACOMPAÑA</span><h2>Automatizar lo repetitivo.<br />Conservar el criterio profesional.</h2></div>
           <p>BALANCIA ayuda a centralizar, validar y supervisar la información contable. La IA orienta; el contador revisa y decide.</p>
           <button type="button" onClick={() => onEnterPortal(null)}>Acceder a BALANCIA <ArrowRight size={16} /></button>

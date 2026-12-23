@@ -21,18 +21,24 @@ import type {
   UserRole,
   Voucher,
 } from '../api'
+import { formatCurrency, formatDateTime } from '../lib/format'
+import { matchesQuery } from '../lib/search'
 
 type Props = {
   companies: Company[]
   vouchers: Voucher[]
   userRole: UserRole
   voucherTypeFilter?: 'COMPRA' | 'VENTA'
+  globalQuery?: string
   onRefresh: () => void
 }
 
-export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter, onRefresh }: Props) {
+export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter, globalQuery, onRefresh }: Props) {
   const [companyFilter, setCompanyFilter] = useState('')
   const [periodFilter, setPeriodFilter] = useState('')
+  const [textFilter, setTextFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [sortOrder, setSortOrder] = useState<'recientes' | 'importe' | 'emision'>('recientes')
   const [selectedCompanyForImport, setSelectedCompanyForImport] = useState(companies[0]?.ruc ?? '')
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importBusy, setImportBusy] = useState(false)
@@ -54,14 +60,48 @@ export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter,
     [companies],
   )
 
+  const validationStatuses = useMemo(
+    () => [...new Set(vouchers.map((voucher) => voucher.validationStatus))].sort(),
+    [vouchers],
+  )
+
+  const combinedQuery = `${globalQuery ?? ''} ${textFilter}`.trim()
+  const hasLocalFilters = Boolean(companyFilter || periodFilter || textFilter || statusFilter)
+
   const filteredVouchers = useMemo(() => {
-    return vouchers.filter((v) => {
+    const filtered = vouchers.filter((v) => {
       if (voucherTypeFilter && v.voucherType !== voucherTypeFilter) return false
       if (companyFilter && v.companyRuc !== companyFilter) return false
       if (periodFilter && !v.period.includes(periodFilter.trim())) return false
-      return true
+      if (statusFilter && v.validationStatus !== statusFilter) return false
+      const haystack = [
+        v.voucherType,
+        v.documentType,
+        v.series,
+        `${v.series}-${v.documentNumber}`,
+        v.documentNumber,
+        v.counterpartyRuc,
+        v.period,
+        v.validationStatus,
+        v.issueDate,
+        String(v.total),
+        companyNames.get(v.companyRuc) ?? '',
+        v.source.originId ?? '',
+        v.source.filename,
+      ].join(' ')
+      return matchesQuery(haystack, combinedQuery)
     })
-  }, [vouchers, voucherTypeFilter, companyFilter, periodFilter])
+    if (sortOrder === 'importe') return [...filtered].sort((a, b) => b.total - a.total)
+    if (sortOrder === 'emision') return [...filtered].sort((a, b) => b.issueDate.localeCompare(a.issueDate))
+    return filtered
+  }, [vouchers, voucherTypeFilter, companyFilter, periodFilter, statusFilter, combinedQuery, sortOrder, companyNames])
+
+  function clearLocalFilters() {
+    setCompanyFilter('')
+    setPeriodFilter('')
+    setTextFilter('')
+    setStatusFilter('')
+  }
 
   const selectedVoucher = useMemo(
     () => filteredVouchers.find((v) => v.id === selectedVoucherId) ?? filteredVouchers[0] ?? null,
@@ -299,7 +339,7 @@ export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter,
                         </td>
                         <td>
                           {b.submittedBy}
-                          <span className="cell-subtitle">{new Date(b.createdAt).toLocaleString('es-PE')}</span>
+                          <span className="cell-subtitle">{formatDateTime(b.createdAt)}</span>
                         </td>
                       </tr>
                     ))}
@@ -315,10 +355,16 @@ export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter,
         <section className="panel">
           <div className="panel-header wrap-header">
             <div>
-              <h2>Comprobantes registrados ({filteredVouchers.length})</h2>
+              <h2>Comprobantes registrados ({filteredVouchers.length}{filteredVouchers.length !== vouchers.length ? ` de ${vouchers.length}` : ''})</h2>
               <p>Selecciona un comprobante para inspeccionar su trazabilidad y observaciones</p>
             </div>
             <div className="filter-bar">
+              <input
+                aria-label="Buscar comprobante"
+                placeholder="Documento, serie, RUC, empresa…"
+                value={textFilter}
+                onChange={(e) => setTextFilter(e.target.value)}
+              />
               <select
                 aria-label="Filtrar por empresa"
                 value={companyFilter}
@@ -335,11 +381,42 @@ export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter,
                 value={periodFilter}
                 onChange={(e) => setPeriodFilter(e.target.value)}
               />
+              <select
+                aria-label="Filtrar por estado de validación"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="">Todos los estados</option>
+                {validationStatuses.map((status) => (
+                  <option key={status} value={status}>{status}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Ordenar comprobantes"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as 'recientes' | 'importe' | 'emision')}
+              >
+                <option value="recientes">Más recientes</option>
+                <option value="importe">Mayor importe</option>
+                <option value="emision">Fecha de emisión</option>
+              </select>
+              {hasLocalFilters && (
+                <button type="button" className="link-action" onClick={clearLocalFilters}>
+                  Limpiar filtros
+                </button>
+              )}
             </div>
           </div>
 
           {filteredVouchers.length === 0 ? (
-            <div className="empty-state">No hay comprobantes para los criterios seleccionados.</div>
+            <div className="empty-state">
+              No hay comprobantes para los criterios seleccionados.
+              {combinedQuery || hasLocalFilters ? (
+                <button type="button" className="link-action" onClick={() => { clearLocalFilters(); }}>
+                  Limpiar filtros
+                </button>
+              ) : null}
+            </div>
           ) : (
             <div className="table-wrap">
               <table>
@@ -359,7 +436,15 @@ export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter,
                       <tr
                         key={voucher.id}
                         className={`clickable-row ${isSelected ? 'selected-row' : ''}`}
+                        tabIndex={0}
+                        aria-selected={isSelected}
                         onClick={() => setSelectedVoucherId(voucher.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            setSelectedVoucherId(voucher.id)
+                          }
+                        }}
                       >
                         <td>
                           <strong>{voucher.voucherType} · {voucher.documentType} {voucher.series}-{voucher.documentNumber}</strong>
@@ -371,7 +456,7 @@ export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter,
                         </td>
                         <td className="num-col">
                           <strong>
-                            {new Intl.NumberFormat('es-PE', { style: 'currency', currency: voucher.currency }).format(voucher.total)}
+                            {formatCurrency(voucher.total, voucher.currency)}
                           </strong>
                           <span className="cell-subtitle">
                             Base {voucher.subtotal.toFixed(2)} + IGV {voucher.tax.toFixed(2)}
@@ -433,7 +518,7 @@ export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter,
                   <div><dt>Fuente</dt><dd>{selectedVoucher.source.origin}</dd></div>
                   <div><dt>Archivo y línea</dt><dd>{selectedVoucher.source.filename} (fila {selectedVoucher.source.lineNumber})</dd></div>
                   <div><dt>ID de origen</dt><dd className="mono-text">{selectedVoucher.source.originId || '—'}</dd></div>
-                  <div><dt>Importado por</dt><dd>{selectedVoucher.source.importedBy} · {new Date(selectedVoucher.source.importedAt).toLocaleString('es-PE')}</dd></div>
+                  <div><dt>Importado por</dt><dd>{selectedVoucher.source.importedBy} · {formatDateTime(selectedVoucher.source.importedAt)}</dd></div>
                   <div className="full-span">
                     <dt>Huella SHA-256 del archivo</dt>
                     <dd className="mono-text break-all">{selectedVoucher.source.sourceSha256}</dd>
@@ -478,7 +563,7 @@ export function VouchersView({ companies, vouchers, userRole, voucherTypeFilter,
                                 <strong>Decisión humana: {res.decision}</strong>
                                 <p>{res.reason}</p>
                                 <small>
-                                  Por {res.resolvedBy} · {new Date(res.createdAt).toLocaleString('es-PE')}
+                                  Por {res.resolvedBy} · {formatDateTime(res.createdAt)}
                                   {res.evidenceReference ? ` · Evidencia: ${res.evidenceReference}` : ''}
                                 </small>
                               </div>

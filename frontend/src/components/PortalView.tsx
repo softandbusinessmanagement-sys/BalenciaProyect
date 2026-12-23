@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { CalendarClock, CheckCircle2, Download, FileSpreadsheet, ShieldCheck } from 'lucide-react'
 import { getClientPortalSummary, getClientReportDownloadUrl } from '../api'
 import type { ClientPortalSummary } from '../api'
+import { formatCurrency } from '../lib/format'
+import { periodLabel, recentPeriods } from '../lib/periods'
 
 type PortalSection = 'resumen' | 'empresa' | 'compras' | 'ventas' | 'declaraciones' | 'calendario' | 'reportes'
 
@@ -40,8 +42,8 @@ export function PortalView({ section = 'resumen' }: { section?: PortalSection })
     return <div className="inline-alert is-error">{error || 'Sin información disponible.'}</div>
   }
 
-  const fmtPen = (val: number) =>
-    new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(val)
+  const fmtPen = (val: number) => formatCurrency(val)
+  const periodOptions = recentPeriods(6)
   const vouchers = data.vouchers.filter((voucher) =>
     section === 'compras' ? voucher.voucherType === 'COMPRA'
       : section === 'ventas' ? voucher.voucherType === 'VENTA'
@@ -70,8 +72,9 @@ export function PortalView({ section = 'resumen' }: { section?: PortalSection })
             onChange={(e) => setPeriod(e.target.value)}
           >
             <option value="">Todos los períodos</option>
-            <option value="2026-12">2026-12 (Diciembre)</option>
-            <option value="2026-11">2026-11 (Noviembre)</option>
+            {periodOptions.map((option) => (
+              <option key={option} value={option}>{option} ({periodLabel(option)})</option>
+            ))}
           </select>
           {(section === 'resumen' || section === 'reportes') && (
             <a

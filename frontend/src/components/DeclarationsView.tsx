@@ -16,25 +16,32 @@ import {
   submitDeclarationForReview,
 } from '../api'
 import type { Company, Declaration, SessionUser } from '../api'
+import { formatDate, formatDateTime } from '../lib/format'
+import { currentPeriod } from '../lib/periods'
+import { matchesQuery } from '../lib/search'
 
 type Props = {
   companies: Company[]
   declarations: Declaration[]
   user: SessionUser
+  globalQuery?: string
   onRefresh: () => void
 }
 
-export function DeclarationsView({ companies, declarations, user, onRefresh }: Props) {
+export function DeclarationsView({ companies, declarations, user, globalQuery, onRefresh }: Props) {
   const [selectedId, setSelectedId] = useState<number | null>(declarations[0]?.id ?? null)
   const [detail, setDetail] = useState<Declaration | null>(null)
   const [loadedDetailKey, setLoadedDetailKey] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [textFilter, setTextFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [periodFilter, setPeriodFilter] = useState('')
 
   // Create draft form
   const [newCompanyRuc, setNewCompanyRuc] = useState(companies[0]?.ruc ?? '')
-  const [newPeriod, setNewPeriod] = useState('2026-12')
+  const [newPeriod, setNewPeriod] = useState(() => currentPeriod())
   const [newType, setNewType] = useState('IGV_RENTA_MENSUAL')
   const [salesBase, setSalesBase] = useState('12500.00')
   const [purchasesBase, setPurchasesBase] = useState('7400.00')
@@ -53,7 +60,7 @@ export function DeclarationsView({ companies, declarations, user, onRefresh }: P
   // Filing evidence form
   const [officialRef, setOfficialRef] = useState('')
   const [filingResult, setFilingResult] = useState<'PRESENTADA' | 'RECHAZADA'>('PRESENTADA')
-  const [presentedAt, setPresentedAt] = useState('2026-12-16')
+  const [presentedAt, setPresentedAt] = useState(() => new Date().toISOString().slice(0, 10))
   const [evidenceRef, setEvidenceRef] = useState('')
 
   const effectiveNewCompanyRuc = newCompanyRuc || companies[0]?.ruc || ''
@@ -63,12 +70,42 @@ export function DeclarationsView({ companies, declarations, user, onRefresh }: P
     [companies],
   )
 
+  const declarationStatuses = useMemo(
+    () => [...new Set(declarations.map((declaration) => declaration.status))].sort(),
+    [declarations],
+  )
+  const combinedQuery = `${globalQuery ?? ''} ${textFilter}`.trim()
+  const hasLocalFilters = Boolean(textFilter || statusFilter || periodFilter)
+  const filteredDeclarations = useMemo(
+    () => declarations.filter((declaration) => {
+      if (statusFilter && declaration.status !== statusFilter) return false
+      if (periodFilter && !declaration.period.includes(periodFilter.trim())) return false
+      const haystack = [
+        declaration.declarationType,
+        declaration.period,
+        declaration.status,
+        declaration.preparedBy,
+        declaration.id,
+        declaration.companyRuc,
+        companyNames.get(declaration.companyRuc) ?? '',
+      ].join(' ')
+      return matchesQuery(haystack, combinedQuery)
+    }),
+    [declarations, statusFilter, periodFilter, combinedQuery, companyNames],
+  )
+
   const activeDeclarationId = useMemo(() => {
-    if (selectedId && declarations.some((d) => d.id === selectedId)) {
+    if (selectedId && filteredDeclarations.some((d) => d.id === selectedId)) {
       return selectedId
     }
-    return declarations[0]?.id ?? null
-  }, [declarations, selectedId])
+    return filteredDeclarations[0]?.id ?? null
+  }, [filteredDeclarations, selectedId])
+
+  function clearLocalFilters() {
+    setTextFilter('')
+    setStatusFilter('')
+    setPeriodFilter('')
+  }
 
   const detailQueryKey = activeDeclarationId
     ? `${activeDeclarationId}:${declarations.find((d) => d.id === activeDeclarationId)?.updatedAt ?? ''}`
@@ -341,14 +378,48 @@ export function DeclarationsView({ companies, declarations, user, onRefresh }: P
 
       <div className="split-workspace">
         <section className="panel">
-          <div className="panel-header">
+          <div className="panel-header wrap-header">
             <div>
-              <h2>Declaraciones registradas ({declarations.length})</h2>
+              <h2>Declaraciones registradas ({filteredDeclarations.length}{filteredDeclarations.length !== declarations.length ? ` de ${declarations.length}` : ''})</h2>
               <p>Haz clic en una fila para revisar versiones, aprobaciones y constancias SUNAT</p>
             </div>
+            <div className="filter-bar">
+              <input
+                aria-label="Buscar declaración"
+                placeholder="Empresa, tipo, período, usuario…"
+                value={textFilter}
+                onChange={(e) => setTextFilter(e.target.value)}
+              />
+              <select
+                aria-label="Filtrar por estado de declaración"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="">Todos los estados</option>
+                {declarationStatuses.map((status) => (
+                  <option key={status} value={status}>{status}</option>
+                ))}
+              </select>
+              <input
+                aria-label="Filtrar declaraciones por período"
+                placeholder="Período (ej. 2026-12)"
+                value={periodFilter}
+                onChange={(e) => setPeriodFilter(e.target.value)}
+              />
+              {hasLocalFilters && (
+                <button type="button" className="link-action" onClick={clearLocalFilters}>
+                  Limpiar filtros
+                </button>
+              )}
+            </div>
           </div>
-          {declarations.length === 0 ? (
-            <div className="empty-state">No hay declaraciones registradas aún.</div>
+          {filteredDeclarations.length === 0 ? (
+            <div className="empty-state">
+              No hay declaraciones para los criterios seleccionados.
+              {hasLocalFilters && (
+                <button type="button" className="link-action" onClick={clearLocalFilters}>Limpiar filtros</button>
+              )}
+            </div>
           ) : (
             <div className="table-wrap">
               <table>
@@ -362,11 +433,19 @@ export function DeclarationsView({ companies, declarations, user, onRefresh }: P
                   </tr>
                 </thead>
                 <tbody>
-                  {declarations.map((decl) => (
+                  {filteredDeclarations.map((decl) => (
                     <tr
                       key={decl.id}
                       className={`clickable-row ${activeDeclarationId === decl.id ? 'selected-row' : ''}`}
+                      tabIndex={0}
+                      aria-selected={activeDeclarationId === decl.id}
                       onClick={() => setSelectedId(decl.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          setSelectedId(decl.id)
+                        }
+                      }}
                     >
                       <td>
                         <strong>{companyNames.get(decl.companyRuc) || decl.companyRuc}</strong>
@@ -387,7 +466,7 @@ export function DeclarationsView({ companies, declarations, user, onRefresh }: P
                       </td>
                       <td>
                         {decl.preparedBy}
-                        <span className="cell-subtitle">{new Date(decl.updatedAt).toLocaleDateString('es-PE')}</span>
+                        <span className="cell-subtitle">{formatDate(decl.updatedAt)}</span>
                       </td>
                     </tr>
                   ))}
@@ -552,7 +631,7 @@ export function DeclarationsView({ companies, declarations, user, onRefresh }: P
                         <span className="mono-text">SHA-256: {ver.sha256.slice(0, 16)}…</span>
                       </div>
                       <small className="muted-copy">
-                        Creada por {ver.createdBy} · {new Date(ver.createdAt).toLocaleString('es-PE')}
+                        Creada por {ver.createdBy} · {formatDateTime(ver.createdAt)}
                       </small>
                       <pre className="code-snippet">{JSON.stringify(ver.payload, null, 2)}</pre>
                     </div>
@@ -570,7 +649,7 @@ export function DeclarationsView({ companies, declarations, user, onRefresh }: P
                       <div key={app.id} className="resolution-item">
                         <strong>{app.decision} · por {app.approvedBy}</strong>
                         <p>{app.comment}</p>
-                        <small>{new Date(app.createdAt).toLocaleString('es-PE')}</small>
+                        <small>{formatDateTime(app.createdAt)}</small>
                       </div>
                     ))}
                   </div>

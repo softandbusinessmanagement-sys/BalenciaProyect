@@ -4,11 +4,13 @@ import com.balancia.gestion.api.AccountingWorkflowDtos.DeclarationResponse;
 import com.balancia.gestion.api.AccountingWorkflowDtos.ImportResponse;
 import com.balancia.gestion.model.AuditEvent;
 import com.balancia.gestion.model.Empresa;
+import com.balancia.gestion.model.Solicitud;
 import com.balancia.gestion.model.UserAccount;
 import com.balancia.gestion.model.UserCompanyAccess;
 import com.balancia.gestion.repository.AccountingVoucherRepository;
 import com.balancia.gestion.repository.AuditEventRepository;
 import com.balancia.gestion.repository.EmpresaRepository;
+import com.balancia.gestion.repository.SolicitudRepository;
 import com.balancia.gestion.repository.UserAccountRepository;
 import com.balancia.gestion.repository.UserCompanyAccessRepository;
 import com.balancia.gestion.service.AccountingWorkflowService;
@@ -76,6 +78,7 @@ public class DemoSeedRunner implements ApplicationRunner {
     private final UserCompanyAccessRepository userCompanyAccessRepository;
     private final AccountingVoucherRepository voucherRepository;
     private final AuditEventRepository auditEventRepository;
+    private final SolicitudRepository solicitudRepository;
     private final AccountingWorkflowService workflowService;
     private final PasswordEncoder passwordEncoder;
 
@@ -87,6 +90,7 @@ public class DemoSeedRunner implements ApplicationRunner {
         UserCompanyAccessRepository userCompanyAccessRepository,
         AccountingVoucherRepository voucherRepository,
         AuditEventRepository auditEventRepository,
+        SolicitudRepository solicitudRepository,
         AccountingWorkflowService workflowService,
         PasswordEncoder passwordEncoder
     ) {
@@ -97,6 +101,7 @@ public class DemoSeedRunner implements ApplicationRunner {
         this.userCompanyAccessRepository = userCompanyAccessRepository;
         this.voucherRepository = voucherRepository;
         this.auditEventRepository = auditEventRepository;
+        this.solicitudRepository = solicitudRepository;
         this.workflowService = workflowService;
         this.passwordEncoder = passwordEncoder;
     }
@@ -129,6 +134,33 @@ public class DemoSeedRunner implements ApplicationRunner {
         if (voucherRepository.count() == 0) {
             seedSampleWorkflows();
         }
+        seedSampleRequests();
+    }
+
+    private void seedSampleRequests() {
+        if (solicitudRepository.count() > 0) {
+            return;
+        }
+        solicitudRepository.save(new Solicitud(
+            RUC_ANDES,
+            "Duda sobre el crédito fiscal de la factura F001-234",
+            "Buen día, necesito confirmar si la factura F001-234 puede usarse como crédito fiscal en el período actual.",
+            "ABIERTA",
+            DEMO_CLIENT
+        ));
+        Solicitud answered = new Solicitud(
+            RUC_NORTE,
+            "Copia de la constancia de presentación de diciembre",
+            "Solicito copia de la constancia del PDT 621 presentado en diciembre.",
+            "ABIERTA",
+            DEMO_OPERATOR
+        );
+        answered.respond(
+            "La constancia está registrada en el expediente de la declaración de diciembre y disponible en el portal empresarial.",
+            "RESUELTA",
+            DEMO_ADMIN
+        );
+        solicitudRepository.save(answered);
     }
 
     private void ensureCompany(
